@@ -101,5 +101,41 @@ RSpec.describe ActivityPub::SynchronizeFollowersService, type: :service do
 
       it_behaves_like 'synchronizes followers'
     end
+
+    context 'when the endpoint is a Collection with more than one page' do
+      let(:payload) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          type: 'Collection',
+          id: collection_uri,
+          first: {
+            type: 'CollectionPage',
+            partOf: collection_uri,
+            items: items,
+            next: "#{collection_uri}?page=2",
+          },
+        }.with_indifferent_access
+      end
+
+      before do
+        stub_request(:get, collection_uri).to_return(status: 200, body: Oj.dump(payload), headers: { 'Content-Type': 'application/activity+json' })
+
+        alice.follow!(actor)
+        bob.follow!(actor)
+        mallory.request_follow!(actor)
+
+        allow(ActivityPub::DeliveryWorker).to receive(:perform_async)
+
+        subject.call(actor, collection_uri)
+      end
+
+      it 'does not remove followers missing from the first page' do
+        expect(bob.following?(actor)).to be true
+      end
+
+      it 'does not send an Undo Follow' do
+        expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+      end
+    end
   end
 end
