@@ -66,7 +66,8 @@ class ActivityPub::FetchAllRepliesService < BaseService
     return collection_or_uri if collection_or_uri.is_a?(Hash)
     return if collection_or_uri.blank? || different_host?(collection_or_uri)
 
-    fetch_resource_without_id_validation(collection_or_uri, nil, true)
+    # Do not follow redirects, which could lead to another server
+    fetch_resource_without_id_validation(collection_or_uri, nil, true, allow_redirects: false)
   end
 
   def filter_replies(items)
@@ -79,8 +80,10 @@ class ActivityPub::FetchAllRepliesService < BaseService
     # Do not fetch replies that are local, new, or recently checked
     dont_update = Status.where(uri: uris).should_not_fetch_replies.pluck(:uri)
 
-    # Mark the replies we are about to refresh
-    Status.where(uri: uris).should_fetch_replies.touch_all(:fetched_replies_at)
+    # Mark the replies we are about to refresh. Only touch posts we already
+    # know as replies to this one, so that a collection cannot delay the
+    # fetching of unrelated posts.
+    Status.where(uri: uris, in_reply_to_id: parent_id).should_fetch_replies.touch_all(:fetched_replies_at) unless parent_id.nil?
 
     (uris.uniq - dont_update).take(MAX_REPLIES)
   end
