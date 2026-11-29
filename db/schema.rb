@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[6.1].define(version: 2026_11_29_000012) do
+ActiveRecord::Schema[6.1].define(version: 2026_11_29_000013) do
 
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
@@ -304,6 +304,14 @@ ActiveRecord::Schema[6.1].define(version: 2026_11_29_000012) do
     t.datetime "updated_at", precision: 6, null: false
     t.index ["canonical_email_hash"], name: "index_canonical_email_blocks_on_canonical_email_hash", unique: true
     t.index ["reference_account_id"], name: "index_canonical_email_blocks_on_reference_account_id"
+  end
+
+  create_table "collection_item_revocations", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.string "collection_uri", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["account_id", "collection_uri"], name: "index_collection_item_revocations_on_account_and_uri", unique: true
   end
 
   create_table "collection_items", id: :bigint, default: -> { "timestamp_id('collection_items'::text)" }, force: :cascade do |t|
@@ -1140,6 +1148,7 @@ ActiveRecord::Schema[6.1].define(version: 2026_11_29_000012) do
   add_foreign_key "bookmarks", "accounts", on_delete: :cascade
   add_foreign_key "bookmarks", "statuses", on_delete: :cascade
   add_foreign_key "canonical_email_blocks", "accounts", column: "reference_account_id", on_delete: :cascade
+  add_foreign_key "collection_item_revocations", "accounts", on_delete: :cascade
   add_foreign_key "collection_items", "accounts", on_delete: :cascade
   add_foreign_key "collection_items", "collections", on_delete: :cascade
   add_foreign_key "collections", "accounts", on_delete: :cascade

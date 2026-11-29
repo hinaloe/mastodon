@@ -69,6 +69,7 @@ module AccountAssociations
     # Collections (FEP-7aa9) of the account, and the items featuring it
     has_many :collections, inverse_of: :account, dependent: :destroy
     has_many :collection_items, inverse_of: :account, dependent: :destroy
+    has_many :collection_item_revocations, inverse_of: :account, dependent: :delete_all
     has_many :featured_in_collections, through: :collection_items, class_name: 'Collection', source: :collection
 
     # Account statuses cleanup policy

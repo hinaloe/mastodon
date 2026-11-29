@@ -11,12 +11,24 @@ class RevokeCollectionItemService < BaseService
     @account = collection_item.account
     @collection = @collection_item.collection
 
-    @collection_item.revoke!
+    CollectionItem.transaction do
+      @collection_item.revoke!
+      record_revocation!
+    end
 
     distribute_stamp_deletion!
   end
 
   private
+
+  # Unlike upstream, remember the revocation apart from the item, so that the
+  # author of the collection cannot have it forgotten by removing the item or
+  # the collection and then requesting the inclusion again
+  def record_revocation!
+    return unless @account&.local? && @collection.uri.present?
+
+    CollectionItemRevocation.insert({ account_id: @account.id, collection_uri: @collection.uri }, unique_by: %i(account_id collection_uri))
+  end
 
   # Unlike upstream, which also delivers through the reach of the collection
   # on behalf of its author, only tell the author of the collection, as the

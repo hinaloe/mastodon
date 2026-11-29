@@ -23,6 +23,20 @@ RSpec.describe RevokeCollectionItemService, type: :service do
       .to change { collection_item.reload.state }.from('accepted').to('revoked')
   end
 
+  it 'remembers the revocation apart from the item' do
+    expect { subject.call(collection_item) }
+      .to change { CollectionItemRevocation.revoked?(account, collection.uri) }.from(false).to(true)
+
+    collection.destroy!
+    expect(CollectionItemRevocation.revoked?(account, collection.uri)).to be true
+  end
+
+  it 'remembers a revocation only once' do
+    subject.call(collection_item)
+
+    expect { subject.call(collection_item) }.to_not change(CollectionItemRevocation, :count)
+  end
+
   it 'sends a signed `Delete` of the authorization to the author of the collection only' do
     subject.call(collection_item)
 

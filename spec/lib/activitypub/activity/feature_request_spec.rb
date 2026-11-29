@@ -80,6 +80,73 @@ RSpec.describe ActivityPub::Activity::FeatureRequest do
         end
       end
 
+      context 'when the author of the collection forgot a revoked inclusion' do
+        let(:collection_item) { Fabricate(:collection_item, collection:, account: recipient, uri: 'https://example.com/featured_items/1') }
+
+        before do
+          sender.update!(collections_url: 'https://example.com/actor/1/collections')
+          RevokeCollectionItemService.new.call(collection_item)
+          ActivityPub::DeliveryWorker.clear
+        end
+
+        def remove(object, target)
+          ActivityPub::Activity::Remove.new({ 'id' => 'https://example.com/remove/1', 'type' => 'Remove', 'actor' => sender.uri, 'object' => object, 'target' => target }, sender).perform
+        end
+
+        shared_examples 'still refused' do
+          it 'sends a `Reject` and does not feature the recipient again' do
+            subject.perform
+
+            expect(delivered_activities('Accept')).to be_empty
+            expect(delivered_activities('Reject').size).to eq 1
+            expect(CollectionItem.where(account: recipient).accepted).to_not exist
+          end
+        end
+
+        context 'when the item was removed' do
+          before { remove(collection_item.uri, collection.uri) }
+
+          it_behaves_like 'still refused'
+        end
+
+        context 'when the collection was updated without the item' do
+          before do
+            ActivityPub::ProcessFeaturedCollectionService.new.call(sender, {
+              'id' => collection.uri,
+              'type' => 'FeaturedCollection',
+              'attributedTo' => sender.uri,
+              'name' => collection.name,
+              'totalItems' => 0,
+              'orderedItems' => [],
+            })
+          end
+
+          it_behaves_like 'still refused'
+        end
+
+        context 'when the collection was removed' do
+          before do
+            remove(collection.uri, sender.collections_url)
+
+            stub_request(:get, collection.uri).to_return(status: 200, headers: { 'Content-Type' => 'application/activity+json' }, body: Oj.dump({
+              '@context' => 'https://www.w3.org/ns/activitystreams',
+              'id' => collection.uri,
+              'type' => 'FeaturedCollection',
+              'attributedTo' => sender.uri,
+              'name' => 'Recreated',
+              'totalItems' => 0,
+              'orderedItems' => [],
+            }))
+          end
+
+          it 'refetches the collection' do
+            expect { subject.perform }.to change { sender.collections.where(uri: collection.uri).count }.from(0).to(1)
+          end
+
+          it_behaves_like 'still refused'
+        end
+      end
+
       context 'when the recipient blocks the sender' do
         before { recipient.block!(sender) }
 

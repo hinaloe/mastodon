@@ -21,10 +21,11 @@ class ActivityPub::Activity::FeatureRequest < ActivityPub::Activity
     with_lock("feature_request:#{@collection.id}:#{@featured_account.id}") do
       collection_item = @collection.collection_items.find_by(account: @featured_account)
 
-      if collection_item&.revoked?
+      if collection_item&.revoked? || CollectionItemRevocation.revoked?(@featured_account, @collection.uri)
         # Unlike upstream, which fails on repeated requests, an inclusion
-        # that was revoked stays revoked
-        # (see `Scheduler::CollectionItemCleanupScheduler`)
+        # that was revoked stays revoked, even after the author of the
+        # collection removed the item or the collection
+        # (see `CollectionItemRevocation`)
         reject_request!(collection_item)
       elsif AccountPolicy.new(@account, @featured_account).feature?
         accept_request!(collection_item)
