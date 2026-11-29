@@ -125,7 +125,7 @@ RSpec.describe ActivityPub::ProcessFeaturedItemService do
 
     context 'when the item was verified recently' do
       let!(:collection_item) do
-        Fabricate(:collection_item, collection:, account:, uri: featured_item_json['id'], object_uri: account.uri, approval_uri: feature_authorization_uri, approval_last_verified_at: 1.day.ago)
+        Fabricate(:collection_item, collection:, account:, uri: featured_item_json['id'], object_uri: account.uri, approval_uri: feature_authorization_uri, approval_last_verified_at: 1.hour.ago)
       end
 
       it 'does not verify it again' do
@@ -145,7 +145,7 @@ RSpec.describe ActivityPub::ProcessFeaturedItemService do
       end
 
       context 'when the verification is old' do
-        before { collection_item.update!(approval_last_verified_at: 2.weeks.ago) }
+        before { collection_item.update!(approval_last_verified_at: 2.days.ago) }
 
         it 'verifies it again' do
           subject.call(collection, object)

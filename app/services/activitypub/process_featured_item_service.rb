@@ -11,8 +11,10 @@ class ActivityPub::ProcessFeaturedItemService
   PROCESSING_DELAY = (30.seconds)..(10.minutes)
 
   # How long the verified authorization of an item is trusted before it is
-  # fetched again when the collection is processed again
-  REVERIFICATION_INTERVAL = 1.week
+  # fetched again when the collection is processed again. Revocations are
+  # normally delivered as a `Delete` of the authorization, so this only bounds
+  # how long a revocation that was not delivered goes unnoticed.
+  REVERIFICATION_INTERVAL = 1.day
 
   def call(collection, uri_or_object, position: nil, request_id: nil)
     @collection = collection
