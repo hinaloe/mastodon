@@ -40,8 +40,28 @@ describe('normalizeStatus', () => {
     expect(normalizeStatus(quotePost()).contentHtml).toEqual('<p>Indeed</p>');
   });
 
-  it('removes the fallback paragraph of quote posts pending approval', () => {
-    expect(normalizeStatus(quotePost({ quote: { state: 'pending', quoted_status: null } })).contentHtml).toEqual('<p>Indeed</p>');
+  it('keeps the fallback paragraph of quote posts pending approval', () => {
+    expect(normalizeStatus(quotePost({ quote: { state: 'pending', quoted_status: null } })).contentHtml).toContain('quote-inline');
+  });
+
+  it('keeps the fallback paragraph of revoked quotes', () => {
+    expect(normalizeStatus(quotePost({ quote: { state: 'revoked', quoted_status: null } })).contentHtml).toContain('quote-inline');
+  });
+
+  it('removes the fallback paragraph of quoted posts hidden behind a notice', () => {
+    expect(normalizeStatus(quotePost({ quote: { state: 'muted_account', quoted_status: { id: '1' } } })).contentHtml).toEqual('<p>Indeed</p>');
+  });
+
+  it('removes the fallback paragraph once a pending quote is accepted', () => {
+    const old = fromJS(normalizeStatus(quotePost({ quote: { state: 'pending', quoted_status: null } })));
+
+    expect(normalizeStatus(quotePost(), old).contentHtml).toEqual('<p>Indeed</p>');
+  });
+
+  it('restores the fallback paragraph once a quote is revoked', () => {
+    const old = fromJS(normalizeStatus(quotePost()));
+
+    expect(normalizeStatus(quotePost({ quote: { state: 'revoked', quoted_status: null } }), old).contentHtml).toContain('quote-inline');
   });
 
   it('keeps the fallback paragraph of posts without quote', () => {

@@ -2,6 +2,7 @@ import escapeTextContentForBrowser from 'escape-html';
 import emojify from '../../features/emoji/emoji';
 import { unescapeHTML } from '../../utils/html';
 import { expandSpoilers } from '../../initial_state';
+import { isQuotedStatusDisplayed } from '../../utils/quotes';
 
 const domParser = new DOMParser();
 
@@ -89,7 +90,10 @@ export function normalizeStatus(status, normalOldStatus) {
   // Only calculate these values when status first encountered and
   // when the underlying values change. Otherwise keep the ones
   // already in the reducer
-  if (normalOldStatus && normalOldStatus.get('content') === normalStatus.content && normalOldStatus.get('spoiler_text') === normalStatus.spoiler_text && !!normalOldStatus.get('quote') === !!normalStatus.quote) {
+  const oldQuote = normalOldStatus && normalOldStatus.get('quote');
+  const stripFallback = isQuotedStatusDisplayed(normalStatus.quote);
+
+  if (normalOldStatus && normalOldStatus.get('content') === normalStatus.content && normalOldStatus.get('spoiler_text') === normalStatus.spoiler_text && !!normalOldStatus.get('quote') === !!normalStatus.quote && isQuotedStatusDisplayed(oldQuote && oldQuote.toJS ? oldQuote.toJS() : oldQuote) === stripFallback) {
     normalStatus.search_index = normalOldStatus.get('search_index');
     normalStatus.contentHtml = normalOldStatus.get('contentHtml');
     normalStatus.spoilerHtml = normalOldStatus.get('spoilerHtml');
@@ -112,7 +116,7 @@ export function normalizeStatus(status, normalOldStatus) {
     normalStatus.spoilerHtml  = emojify(escapeTextContentForBrowser(spoilerText), emojiMap);
     normalStatus.hidden       = expandSpoilers ? false : spoilerText.length > 0 || normalStatus.sensitive;
 
-    if (normalStatus.quote) {
+    if (stripFallback) {
       normalStatus.contentHtml = stripQuoteFallback(normalStatus.contentHtml);
     }
 

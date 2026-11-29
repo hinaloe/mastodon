@@ -144,5 +144,17 @@ RSpec.describe FetchLinkCardService, type: :service do
         expect(status.preview_cards).to be_empty
       end
     end
+
+    context 'when the status is recorded as a legacy quote which is not accepted' do
+      let(:status) do
+        Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), text: "#{quote_paragraph}<p>Indeed</p>").tap do |status|
+          Fabricate(:quote, status: status, quoted_status: Fabricate(:status), legacy: true)
+        end
+      end
+
+      it 'falls back to the quoted post, which is not shown otherwise' do
+        expect(a_request(:get, 'https://example.org/@bob/1')).to have_been_made.at_least_once
+      end
+    end
   end
 end

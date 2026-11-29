@@ -19,8 +19,9 @@ class FetchLinkCardService < BaseService
     @status       = status
     @original_url = parse_urls
 
-    # Quote posts show the quoted post instead of a link preview, as upstream
-    return if @original_url.nil? || @status.preview_cards.any? || @status.quote.present?
+    # Quote posts show the quoted post instead of a link preview, as upstream,
+    # but legacy quotes (e.g. Misskey-style) are only shown once accepted
+    return if @original_url.nil? || @status.preview_cards.any? || @status.quote&.acceptable?
 
     @url = @original_url.to_s
 
