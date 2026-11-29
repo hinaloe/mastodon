@@ -11,6 +11,7 @@ module Mastodon
   class StreamValidationError < ValidationError; end
   class RaceConditionError < Error; end
   class RateLimitExceededError < Error; end
+  class RecursionLimitExceededError < Error; end
   class SyntaxError < Error; end
 
   class UnexpectedResponseError < Error

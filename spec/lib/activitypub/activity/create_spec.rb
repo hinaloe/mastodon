@@ -1046,4 +1046,281 @@ RSpec.describe ActivityPub::Activity::Create do
       end
     end
   end
+
+  describe 'quote posts' do
+    subject { described_class.new(json, sender) }
+
+    let(:quoted_account) { Fabricate(:account, domain: 'quoted.example.com', uri: 'https://quoted.example.com/users/bob') }
+    let(:quoted_status) { Fabricate(:status, account: quoted_account, uri: 'https://quoted.example.com/statuses/1') }
+    let(:approval_uri) { 'https://quoted.example.com/quote-approval' }
+    let(:object_uri) { [ActivityPub::TagManager.instance.uri_for(sender), '#quote'].join }
+
+    let(:json) do
+      {
+        '@context': [
+          'https://www.w3.org/ns/activitystreams',
+          {
+            quote: { '@id': 'https://w3id.org/fep/044f#quote', '@type': '@id' },
+            quoteAuthorization: { '@id': 'https://w3id.org/fep/044f#quoteAuthorization', '@type': '@id' },
+          },
+        ],
+        id: [ActivityPub::TagManager.instance.uri_for(sender), '#foo'].join,
+        type: 'Create',
+        actor: ActivityPub::TagManager.instance.uri_for(sender),
+        object: object_json,
+      }.deep_stringify_keys
+    end
+
+    let(:quote_authorization_json) do
+      {
+        '@context': [
+          'https://www.w3.org/ns/activitystreams',
+          {
+            QuoteAuthorization: 'https://w3id.org/fep/044f#QuoteAuthorization',
+            gts: 'https://gotosocial.org/ns#',
+            interactingObject: { '@id': 'gts:interactingObject', '@type': '@id' },
+            interactionTarget: { '@id': 'gts:interactionTarget', '@type': '@id' },
+          },
+        ],
+        type: 'QuoteAuthorization',
+        id: approval_uri,
+        attributedTo: ActivityPub::TagManager.instance.uri_for(quoted_account),
+        interactingObject: object_uri,
+        interactionTarget: ActivityPub::TagManager.instance.uri_for(quoted_status),
+      }
+    end
+
+    def note(**attributes)
+      {
+        id: object_uri,
+        type: 'Note',
+        to: 'https://www.w3.org/ns/activitystreams#Public',
+        content: '<p>woah what she said is amazing</p>',
+      }.merge(attributes)
+    end
+
+    context 'with an unverifiable quote of a known post' do
+      let(:object_json) { note(quote: quoted_status.uri) }
+
+      it 'creates a status with an unverified quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        expect(sender.statuses.first.quote).to have_attributes(
+          quoted_status: quoted_status,
+          state: 'pending',
+          legacy: false,
+          approval_uri: nil
+        )
+      end
+    end
+
+    context 'with an unverifiable quote of a known post, with a summary but no text' do
+      let(:object_json) { note(content: '', summary: 'beware', quote: quoted_status.uri) }
+
+      it 'creates a status with an unverified quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        expect(sender.statuses.first.quote).to have_attributes(quoted_status: quoted_status, state: 'pending')
+      end
+    end
+
+    context 'with a quote of a deleted post' do
+      let(:object_json) { note(quote: { type: 'Tombstone' }) }
+
+      it 'creates a status with a deleted quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        expect(sender.statuses.first.quote).to have_attributes(quoted_status: nil, state: 'deleted')
+      end
+    end
+
+    context 'with a Misskey-style quote' do
+      let(:object_json) { note(_misskey_quote: quoted_status.uri, quoteUrl: quoted_status.uri) }
+
+      it 'creates a status with a legacy unverified quote' do
+        subject.perform
+
+        expect(sender.statuses.first.quote).to have_attributes(quoted_status: quoted_status, state: 'pending', legacy: true)
+      end
+    end
+
+    context 'with a quote of an unavailable post' do
+      let(:unknown_post_uri) { 'https://unavailable.example.com/unavailable-post' }
+      let(:object_json) { note(quote: unknown_post_uri) }
+
+      before do
+        stub_request(:get, unknown_post_uri).to_return(status: 404)
+      end
+
+      it 'creates a status with an unverified quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        expect(sender.statuses.first.quote).to have_attributes(quoted_status: nil, state: 'pending', approval_uri: nil)
+      end
+    end
+
+    context 'with a verifiable quote of a known post' do
+      let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
+
+      before do
+        stub_request(:get, approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.to_json)
+      end
+
+      it 'creates a status with a verified quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        expect(sender.statuses.first.quote).to have_attributes(quoted_status: quoted_status, state: 'accepted', approval_uri: approval_uri)
+      end
+    end
+
+    context 'with a quote of a known reblog that is otherwise valid' do
+      let(:quoted_status) { Fabricate(:status, account: quoted_account, reblog: Fabricate(:status), uri: 'https://quoted.example.com/statuses/1') }
+      let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
+
+      before do
+        stub_request(:get, approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.to_json)
+      end
+
+      it 'creates a status without the verified quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        quote = sender.statuses.first.quote
+        expect(quote.state).to_not eq 'accepted'
+        expect(quote.quoted_status).to be_nil
+      end
+    end
+
+    context 'with a quote authorization on the local server' do
+      let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: 'https://cb6e6126.ngrok.io/approvals/1') }
+
+      it 'ignores the authorization' do
+        subject.perform
+
+        expect(sender.statuses.first.quote).to have_attributes(state: 'pending', approval_uri: nil)
+        expect(a_request(:get, 'https://cb6e6126.ngrok.io/approvals/1')).to_not have_been_made
+      end
+    end
+
+    context 'with a quote of a post whose server cannot be reached' do
+      let(:unknown_post_uri) { 'https://quoted.example.com/statuses/unknown' }
+      let(:object_json) { note(quote: unknown_post_uri, quoteAuthorization: approval_uri) }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      before do
+        stub_request(:get, approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.merge(interactionTarget: unknown_post_uri).to_json)
+        stub_request(:get, unknown_post_uri).to_raise(HTTP::ConnectionError)
+      end
+
+      it 'creates the status and schedules the verification for later' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        quote = sender.statuses.first.quote
+        expect(quote).to have_attributes(state: 'pending', approval_uri: nil)
+        expect(ActivityPub::RefetchAndVerifyQuoteWorker).to have_enqueued_sidekiq_job(quote.id, unknown_post_uri, { 'request_id' => nil, 'approval_uri' => approval_uri })
+      end
+    end
+
+    context 'with quotes that cannot be fetched at all' do
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      context 'with a quote URI of an unsupported scheme' do
+        let(:object_json) { note(quote: 'ftp://example.com/x') }
+
+        it 'creates and distributes the status with a pending quote' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+          expect(status.quote).to have_attributes(quoted_status: nil, state: 'pending')
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+        end
+      end
+
+      context 'with a quote URI which is not a URL' do
+        let(:object_json) { note(quote: 'not a url') }
+
+        it 'creates and distributes the status with a pending quote' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+          expect(status.quote).to have_attributes(quoted_status: nil, state: 'pending')
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+        end
+      end
+
+      context 'with an approval on a forbidden host' do
+        let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
+
+        before do
+          stub_request(:get, approval_uri).to_raise(Mastodon::HostValidationError)
+        end
+
+        it 'creates and distributes the status with a pending quote' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+          expect(status.quote).to have_attributes(quoted_status: quoted_status, state: 'pending')
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+          expect(ActivityPub::RefetchAndVerifyQuoteWorker.jobs).to be_empty
+        end
+      end
+
+      context 'with an approval on a server that times out' do
+        let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
+
+        before do
+          stub_request(:get, approval_uri).to_raise(HTTP::TimeoutError)
+        end
+
+        it 'creates and distributes the status and schedules the verification for later' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+          expect(ActivityPub::RefetchAndVerifyQuoteWorker).to have_enqueued_sidekiq_job(status.quote.id, quoted_status.uri, { 'request_id' => nil, 'approval_uri' => approval_uri })
+        end
+      end
+    end
+
+    context 'with a chain of quotes deeper than the synchronous limit' do
+      let(:object_json) { note(quote: 'https://quoted.example.com/statuses/chain-0') }
+
+      before do
+        stub_request(:get, quoted_account.uri).to_return(status: 404)
+
+        5.times do |i|
+          stub_request(:get, "https://quoted.example.com/statuses/chain-#{i}").to_return(
+            headers: { 'Content-Type': 'application/activity+json' },
+            body: {
+              '@context': ['https://www.w3.org/ns/activitystreams', { quote: { '@id': 'https://w3id.org/fep/044f#quote', '@type': '@id' } }],
+              id: "https://quoted.example.com/statuses/chain-#{i}",
+              type: 'Note',
+              to: 'https://www.w3.org/ns/activitystreams#Public',
+              attributedTo: quoted_account.uri,
+              content: "chain #{i}",
+              quote: "https://quoted.example.com/statuses/chain-#{i + 1}",
+            }.to_json
+          )
+        end
+      end
+
+      it 'stops fetching quoted posts synchronously' do
+        subject.perform
+
+        expect(a_request(:get, 'https://quoted.example.com/statuses/chain-2')).to have_been_made.once
+        expect(a_request(:get, 'https://quoted.example.com/statuses/chain-3')).to_not have_been_made
+        expect(Status.find_by(uri: 'https://quoted.example.com/statuses/chain-2').quote).to have_attributes(quoted_status: nil, state: 'pending')
+      end
+    end
+  end
 end

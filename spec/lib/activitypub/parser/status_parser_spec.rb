@@ -54,4 +54,71 @@ RSpec.describe ActivityPub::Parser::StatusParser do
       end
     end
   end
+
+  describe 'quotes' do
+    subject { described_class.new({ 'id' => 'https://example.com/note', 'type' => 'Note', 'content' => 'Hello' }.merge(quote_attributes)) }
+
+    context 'without a quote' do
+      let(:quote_attributes) { {} }
+
+      it 'is not a quote' do
+        expect(subject.quote?).to be false
+        expect(subject.quote_uri).to be_nil
+      end
+    end
+
+    context 'with a FEP-044f quote and authorization' do
+      let(:quote_attributes) { { 'quote' => 'https://example.org/quoted', 'quoteAuthorization' => 'https://example.org/stamp' } }
+
+      it 'reads the quote' do
+        expect(subject).to have_attributes(
+          quote?: true,
+          legacy_quote?: false,
+          deleted_quote?: false,
+          quote_uri: 'https://example.org/quoted',
+          quote_approval_uri: 'https://example.org/stamp',
+          quoted_object: 'https://example.org/quoted'
+        )
+      end
+    end
+
+    context 'with an inlined quoted object' do
+      let(:quote_attributes) { { 'quote' => { 'id' => 'https://example.org/quoted', 'type' => 'Note' }, 'quoteAuthorization' => { 'id' => 'https://example.org/stamp' } } }
+
+      it 'reads the URIs of the objects' do
+        expect(subject.quote_uri).to eq 'https://example.org/quoted'
+        expect(subject.quote_approval_uri).to eq 'https://example.org/stamp'
+        expect(subject.quoted_object).to eq('id' => 'https://example.org/quoted', 'type' => 'Note')
+      end
+    end
+
+    context 'with values which are not URIs' do
+      let(:quote_attributes) { { 'quote' => 1234, 'quoteUri' => 'https://example.org/quoted', 'quoteAuthorization' => [{ 'type' => 'QuoteAuthorization' }] } }
+
+      it 'ignores them' do
+        expect(subject.quote_uri).to eq 'https://example.org/quoted'
+        expect(subject.quote_approval_uri).to be_nil
+      end
+    end
+
+    context 'with a quote of a deleted post' do
+      let(:quote_attributes) { { 'quote' => { 'type' => 'Tombstone' } } }
+
+      it 'is a deleted quote' do
+        expect(subject.quote?).to be true
+        expect(subject.deleted_quote?).to be true
+        expect(subject.quote_uri).to be_nil
+      end
+    end
+
+    %w(_misskey_quote quoteUrl quoteUri).each do |key|
+      context "with a legacy #{key} quote" do
+        let(:quote_attributes) { { key => 'https://example.org/quoted' } }
+
+        it 'is a legacy quote' do
+          expect(subject).to have_attributes(quote?: true, legacy_quote?: true, quote_uri: 'https://example.org/quoted', quote_approval_uri: nil)
+        end
+      end
+    end
+  end
 end
