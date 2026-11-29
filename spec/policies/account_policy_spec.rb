@@ -116,4 +116,39 @@ RSpec.describe AccountPolicy do
       end
     end
   end
+
+  permissions :feature? do
+    let(:remote) { Fabricate(:account, domain: 'example.com') }
+    let(:local) { Fabricate(:account, feature_approval_policy: Account.feature_approval_policy_for('public')) }
+
+    context 'when account is featureable' do
+      it 'permits' do
+        expect(subject).to permit(remote, local)
+      end
+    end
+
+    context 'when account is not featureable' do
+      before { local.update!(feature_approval_policy: Account.feature_approval_policy_for('nobody')) }
+
+      it 'denies' do
+        expect(subject).to_not permit(remote, local)
+      end
+    end
+
+    context 'when account is blocked' do
+      before { local.block!(remote) }
+
+      it 'denies' do
+        expect(subject).to_not permit(remote, local)
+      end
+    end
+
+    context 'when account is blocking' do
+      before { remote.block!(local) }
+
+      it 'denies' do
+        expect(subject).to_not permit(remote, local)
+      end
+    end
+  end
 end

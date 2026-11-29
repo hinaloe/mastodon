@@ -21,6 +21,7 @@ class UserSettingsDecorator
     user.settings['default_sensitive']   = default_sensitive_preference if change?('setting_default_sensitive')
     user.settings['default_quote_policy'] = default_quote_policy_preference if change?('setting_default_quote_policy') && valid_quote_policy?
     user.settings['default_language']    = default_language_preference if change?('setting_default_language')
+    update_feature_policy! if change?('setting_feature_policy') && valid_feature_policy?
     user.settings['unfollow_modal']      = unfollow_modal_preference if change?('setting_unfollow_modal')
     user.settings['boost_modal']         = boost_modal_preference if change?('setting_boost_modal')
     user.settings['delete_modal']        = delete_modal_preference if change?('setting_delete_modal')
@@ -64,6 +65,25 @@ class UserSettingsDecorator
 
   def valid_quote_policy?
     Status::QUOTE_POLICIES.include?(default_quote_policy_preference)
+  end
+
+  def feature_policy_preference
+    settings['setting_feature_policy']
+  end
+
+  def valid_feature_policy?
+    Account::FEATURE_POLICIES.include?(feature_policy_preference)
+  end
+
+  # The policy is stored on the account, and only once it differs from the
+  # current one, so that the default derived from the discoverability of the
+  # account is kept until the user chooses another policy
+  def update_feature_policy!
+    account = user.account
+    return if account.feature_policy == feature_policy_preference
+
+    account.update!(feature_approval_policy: Account.feature_approval_policy_for(feature_policy_preference))
+    ActivityPub::UpdateDistributionWorker.perform_async(account.id)
   end
 
   def unfollow_modal_preference

@@ -42,6 +42,32 @@ describe UserSettingsDecorator do
       expect(user.settings['default_quote_policy']).to eq 'followers'
     end
 
+    it 'stores who can feature the account on the account and announces it' do
+      allow(ActivityPub::UpdateDistributionWorker).to receive(:perform_async)
+
+      settings.update('setting_feature_policy' => 'followers')
+
+      expect(user.account.reload.feature_policy).to eq 'followers'
+      expect(user.account.feature_approval_policy).to eq Account.feature_approval_policy_for('followers')
+      expect(ActivityPub::UpdateDistributionWorker).to have_received(:perform_async).with(user.account_id)
+    end
+
+    it 'keeps the default feature policy when the preference is not changed' do
+      allow(ActivityPub::UpdateDistributionWorker).to receive(:perform_async)
+      user.account.update!(discoverable: true)
+
+      settings.update('setting_feature_policy' => 'public')
+
+      expect(user.account.reload.feature_approval_policy).to eq 0
+      expect(ActivityPub::UpdateDistributionWorker).to_not have_received(:perform_async)
+    end
+
+    it 'ignores unknown feature policies' do
+      settings.update('setting_feature_policy' => 'everyone')
+
+      expect(user.account.reload.feature_approval_policy).to eq 0
+    end
+
     it 'ignores unknown quote policies' do
       values = { 'setting_default_quote_policy' => 'everyone' }
 

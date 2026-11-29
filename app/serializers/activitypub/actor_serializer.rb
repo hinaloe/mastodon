@@ -8,7 +8,7 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
 
   context_extensions :manually_approves_followers, :featured, :also_known_as,
                      :moved_to, :property_value, :discoverable, :olm, :suspended,
-                     :indexable, :memorial, :webfinger
+                     :indexable, :memorial, :webfinger, :interaction_policies
 
   attributes :id, :type, :following, :followers,
              :inbox, :outbox, :featured, :featured_tags,
@@ -21,6 +21,7 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
   has_many :virtual_tags, key: :tag
   has_many :virtual_attachments, key: :attachment
 
+  attribute :interaction_policy
   attribute :webfinger, unless: :instance_actor?
   attribute :devices, unless: :instance_actor?
   attribute :moved_to, if: :moved?
@@ -182,6 +183,28 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
 
   def published
     object.created_at.midnight.iso8601
+  end
+
+  # FEP-7aa9: who may feature this account in their collections. Accounts
+  # only allowing themselves are listed, as upstream does, since servers
+  # consider a missing policy as unknown rather than as a refusal.
+  # `featuredCollections` is not given, since local accounts have no
+  # collections of their own.
+  def interaction_policy
+    uri = case object.feature_policy
+          when 'public'
+            ActivityPub::TagManager::COLLECTIONS[:public]
+          when 'followers'
+            followers
+          else
+            id
+          end
+
+    {
+      canFeature: {
+        automaticApproval: [uri],
+      },
+    }
   end
 
   class CustomEmojiSerializer < ActivityPub::EmojiSerializer

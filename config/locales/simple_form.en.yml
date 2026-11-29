@@ -53,6 +53,7 @@ en:
         setting_aggregate_reblogs: Do not show new boosts for posts that have been recently boosted (only affects newly-received boosts)
         setting_always_send_emails: Normally e-mail notifications won't be sent when you are actively using Mastodon
         setting_default_quote_policy: Applies to your new public and unlisted posts. Followers-only and direct posts can't be quoted by others.
+        setting_feature_policy: Users of servers supporting collections (such as Mastodon 5.0) can recommend accounts in them. Until you choose, this follows your profile settings, as on those servers. Anyone can add you if "Suggest account to others" is enabled, only your followers if "Require follow requests" is also enabled, and nobody otherwise.
         setting_default_sensitive: Sensitive media is hidden by default and can be revealed with a click
         setting_display_media_default: Hide media marked as sensitive
         setting_display_media_hide_all: Always hide media
@@ -166,6 +167,7 @@ en:
         setting_default_privacy: Posting privacy
         setting_default_quote_policy: Who can quote
         setting_default_sensitive: Always mark media as sensitive
+        setting_feature_policy: Who can feature you in collections
         setting_delete_modal: Show confirmation dialog before deleting a post
         setting_disable_swiping: Disable swiping motions
         setting_display_media: Media display

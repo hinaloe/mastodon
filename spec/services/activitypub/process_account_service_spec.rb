@@ -30,6 +30,47 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
     end
   end
 
+  context 'with a feature policy and featured collections (FEP-7aa9)' do
+    let(:payload) do
+      {
+        id: 'https://foo.test',
+        type: 'Actor',
+        inbox: 'https://foo.test/inbox',
+        followers: 'https://foo.test/followers',
+        featuredCollections: 'https://foo.test/collections',
+        interactionPolicy: {
+          canFeature: {
+            automaticApproval: 'https://foo.test/followers',
+            manualApproval: 'https://www.w3.org/ns/activitystreams#Public',
+          },
+        },
+      }.with_indifferent_access
+    end
+
+    before do
+      stub_request(:get, 'https://foo.test/followers').to_return(status: 404)
+    end
+
+    it 'stores them' do
+      account = subject.call('alice', 'foo.test', payload)
+
+      expect(account.collections_url).to eq 'https://foo.test/collections'
+      expect(account.feature_approval_policy).to eq((InteractionPolicy::POLICY_FLAGS[:followers] << 16) | InteractionPolicy::POLICY_FLAGS[:public])
+      expect(account.feature_policy_for_account(Fabricate(:account))).to eq :manual
+    end
+
+    context 'without them' do
+      let(:payload) { super().except(:featuredCollections, :interactionPolicy) }
+
+      it 'stores a missing policy' do
+        account = subject.call('alice', 'foo.test', payload)
+
+        expect(account.collections_url).to be_blank
+        expect(account.feature_approval_policy).to eq 0
+      end
+    end
+  end
+
   context 'with search indexing consent, memorial state and image descriptions' do
     let(:payload) do
       {

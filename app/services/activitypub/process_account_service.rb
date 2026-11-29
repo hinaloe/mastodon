@@ -108,6 +108,7 @@ class ActivityPub::ProcessAccountService < BaseService
     @account.uri                     = @uri
     @account.actor_type              = actor_type
     @account.created_at              = @json['published'] if @json['published'].present?
+    @account.feature_approval_policy = feature_approval_policy
   end
 
   def valid_collection_uri(uri)
@@ -124,6 +125,7 @@ class ActivityPub::ProcessAccountService < BaseService
 
   def set_immediate_attributes!
     @account.featured_collection_url = @json['featured'] || ''
+    @account.collections_url         = valid_collection_uri(@json['featuredCollections'])
     @account.devices_url             = @json['devices'] || ''
     @account.display_name            = (@json['name'] || '')[0...(Account::DISPLAY_NAME_LENGTH_HARD_LIMIT)]
     @account.note                    = (@json['summary'] || '')[0...(Account::NOTE_LENGTH_HARD_LIMIT)]
@@ -369,5 +371,10 @@ class ActivityPub::ProcessAccountService < BaseService
     emoji ||= CustomEmoji.new(domain: @account.domain, shortcode: shortcode, uri: uri)
     emoji.image_remote_url = image_url
     emoji.save
+  end
+
+  # FEP-7aa9: who may feature this account in their collections
+  def feature_approval_policy
+    ActivityPub::Parser::InteractionPolicyParser.new(@json['interactionPolicy'].is_a?(Hash) ? @json['interactionPolicy']['canFeature'] : nil, @account).bitmap
   end
 end

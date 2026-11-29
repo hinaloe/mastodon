@@ -49,6 +49,8 @@
 #  trendable                     :boolean
 #  reviewed_at                   :datetime
 #  requested_review_at           :datetime
+#  feature_approval_policy       :integer          default(0), not null
+#  collections_url               :string
 #
 
 class Account < ApplicationRecord
@@ -77,6 +79,7 @@ class Account < ApplicationRecord
   include AccountFinderConcern
   include AccountHeader
   include AccountInteractions
+  include AccountInteractionPolicyConcern
   include Paginable
   include AccountCounters
   include DomainNormalizable
