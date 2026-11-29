@@ -9,6 +9,9 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
   def perform
     return if non_matching_uri_hosts?(@account.uri, @json['id']) || instrument_uri.blank?
 
+    # The quoting post is the requester's own, so it must be on its server
+    return if non_matching_uri_hosts?(@account.uri, instrument_uri)
+
     quoted_status = status_from_uri(object_uri)
     return if quoted_status.nil? || !quoted_status.account.local? || !quoted_status.distributable? || quoted_status.reblog?
 
@@ -35,6 +38,12 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
     # or still need to be fetched
     status ||= import_instrument(quoted_status)
     status ||= ActivityPub::FetchRemoteStatusService.new.call(instrument_uri, on_behalf_of: quoted_status.account, request_id: @options[:request_id])
+
+    # The request usually arrives together with the Create of the quoting
+    # post, whose processing may hold the lock this fetch needs. Raise so that
+    # the request is retried later, as upstream does, instead of leaving the
+    # quote pending on the other server forever.
+    raise Mastodon::RaceConditionError, "Quoting post #{instrument_uri} is not available yet" if status.nil?
 
     # Sanity check
     return unless matching_quote?(status, quoted_status)

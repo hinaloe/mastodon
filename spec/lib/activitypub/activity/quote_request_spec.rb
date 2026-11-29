@@ -164,6 +164,19 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
       end
     end
 
+    context 'when the quoting post cannot be obtained yet' do
+      let(:quote_policy) { public_policy }
+
+      before do
+        allow(ActivityPub::FetchRemoteStatusService).to receive(:new).and_return(instance_double(ActivityPub::FetchRemoteStatusService, call: nil))
+      end
+
+      it 'raises so that the request is retried' do
+        expect { subject.perform }.to raise_error(Mastodon::RaceConditionError)
+        expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+      end
+    end
+
     context 'when trying to quote a quotable local status' do
       let(:quote_policy) { public_policy }
 
