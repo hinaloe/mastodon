@@ -126,5 +126,37 @@ RSpec.describe ActivityPub::Activity::Update do
         expect(ActivityPub::Forwarder).to have_received(:new).with(sender, hash_including('type' => 'Update', 'signature' => anything), status)
       end
     end
+
+    context 'with an edited Article' do
+      let!(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor') }
+      let!(:status) { Fabricate(:status, account: sender, text: '<h2>Old title</h2>', uri: 'https://example.com/articles/1', created_at: 1.hour.ago) }
+
+      let(:json) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Update',
+          actor: ActivityPub::TagManager.instance.uri_for(sender),
+          object: {
+            type: 'Article',
+            id: 'https://example.com/articles/1',
+            name: 'New title',
+            summary: '<p>New summary</p>',
+            content: 'Long text that is not shown',
+            updated: Time.now.utc.iso8601,
+          },
+        }.with_indifferent_access
+      end
+
+      before do
+        stub_request(:get, 'https://example.com/articles/1').to_return(status: 404)
+        subject.perform
+      end
+
+      it 'updates the converted text' do
+        expect(status.reload.text).to start_with "<h2>New title</h2>\n\n<p>New summary</p>\n\n"
+        expect(status.edited_at).to_not be_nil
+      end
+    end
   end
 end
