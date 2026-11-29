@@ -107,7 +107,7 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
   # FEP-2c59: the account's WebFinger address, which newer servers use instead
   # of guessing it from the preferred username and the host of the actor
   def webfinger
-    "acct:#{object.local_username_and_domain}"
+    object.local_username_and_domain
   end
 
   def name

@@ -21,7 +21,7 @@ describe ActivityPub::ActorSerializer do
   end
 
   it 'includes the WebFinger address' do
-    expect(subject['webfinger']).to eq "acct:alice@#{Rails.configuration.x.local_domain}"
+    expect(subject['webfinger']).to eq "alice@#{Rails.configuration.x.local_domain}"
   end
 
   it 'includes the image descriptions' do
