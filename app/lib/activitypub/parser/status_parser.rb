@@ -4,6 +4,8 @@ class ActivityPub::Parser::StatusParser
   include FormattingHelper
   include JsonLdHelper
 
+  NORMALIZED_LOCALE_NAMES = LanguagesHelper::SUPPORTED_LOCALES.keys.index_by(&:downcase).freeze
+
   # @param [Hash] json
   # @param [Hash] magic_values
   # @option magic_values [String] :followers_collection
@@ -111,7 +113,19 @@ class ActivityPub::Parser::StatusParser
     end
   end
 
+  # Newer servers send regional codes such as zh-TW or pt-BR, and do not
+  # always use the same case. This version only knows base languages, so
+  # fall back to them, as language filters would otherwise hide those posts.
   def language
+    lang = raw_language_code
+    return if lang.blank?
+
+    NORMALIZED_LOCALE_NAMES.fetch(lang.downcase.to_sym) do
+      NORMALIZED_LOCALE_NAMES.fetch(lang.split(/[-_]/).first.downcase.to_sym, lang)
+    end.to_s
+  end
+
+  def raw_language_code
     if content_language_map?
       @object['contentMap'].keys.first
     elsif name_language_map?
