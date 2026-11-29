@@ -94,7 +94,9 @@ class User < ApplicationRecord
   validates :invite_request, presence: true, on: :create, if: :invite_text_required?
 
   validates :locale, inclusion: I18n.available_locales.map(&:to_s), if: :locale?
-  validates_with BlacklistedEmailValidator, if: -> { !confirmed? }
+  # Only checked when the address changes, so that a block added later does
+  # not stop admins from approving or disabling a pending account
+  validates_with BlacklistedEmailValidator, if: -> { !confirmed? && will_save_change_to_email? }
   # Only checked for new records and e-mail changes, so that existing accounts
   # with addresses that predate this validation can still be saved
   validates :email, email_address: true, length: { maximum: 320 }, if: -> { new_record? || will_save_change_to_email? }
