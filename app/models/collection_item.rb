@@ -63,6 +63,12 @@ class CollectionItem < ApplicationRecord
     :featured_item
   end
 
+  # Activities about the consent of local accounts are signed, so that they
+  # can be forwarded
+  def sign?
+    true
+  end
+
   private
 
   def set_position

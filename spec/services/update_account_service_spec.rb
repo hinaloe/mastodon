@@ -35,4 +35,24 @@ RSpec.describe UpdateAccountService, type: :service do
       expect(eve.requested?(account)).to be false
     end
   end
+
+  describe 'changing the settings feature policies are derived from' do
+    let(:account) { Fabricate(:account, discoverable: true) }
+
+    before do
+      allow(RevokeDisallowedCollectionItemsWorker).to receive(:perform_async)
+    end
+
+    it 'revokes the inclusions in collections no longer allowed' do
+      subject.call(account, { discoverable: false })
+
+      expect(RevokeDisallowedCollectionItemsWorker).to have_received(:perform_async).with(account.id)
+    end
+
+    it 'does not check them when they do not change' do
+      subject.call(account, { display_name: 'Alice' })
+
+      expect(RevokeDisallowedCollectionItemsWorker).to_not have_received(:perform_async)
+    end
+  end
 end

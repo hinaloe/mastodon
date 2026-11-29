@@ -52,6 +52,15 @@ describe UserSettingsDecorator do
       expect(ActivityPub::UpdateDistributionWorker).to have_received(:perform_async).with(user.account_id)
     end
 
+    it 'revokes the inclusions in collections the new feature policy no longer allows' do
+      allow(RevokeDisallowedCollectionItemsWorker).to receive(:perform_async)
+      user.account.update!(discoverable: true)
+
+      settings.update('setting_feature_policy' => 'nobody')
+
+      expect(RevokeDisallowedCollectionItemsWorker).to have_received(:perform_async).with(user.account_id)
+    end
+
     it 'keeps the default feature policy when the preference is not changed' do
       allow(ActivityPub::UpdateDistributionWorker).to receive(:perform_async)
       user.account.update!(discoverable: true)

@@ -84,6 +84,7 @@ Rails.application.routes.draw do
     resources :collections, only: [:show], module: :activitypub
     resource :followers_synchronization, only: [:show], module: :activitypub
     resources :quote_authorizations, only: [:show], module: :activitypub
+    resources :feature_authorizations, only: [:show], module: :activitypub
   end
 
   resource :inbox, only: [:create], module: :activitypub

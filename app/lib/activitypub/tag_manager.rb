@@ -100,6 +100,12 @@ class ActivityPub::TagManager
     account_quote_authorization_url(quote.quoted_account, quote)
   end
 
+  # The `FeatureAuthorization` (FEP-7aa9) of a local account featured in a
+  # remote collection
+  def feature_authorization_uri_for(collection_item)
+    account_feature_authorization_url(collection_item.account, collection_item)
+  end
+
   # Primary audience of a status
   # Public statuses go out to primarily the public collection
   # Unlisted and private statuses go out primarily to the followers collection

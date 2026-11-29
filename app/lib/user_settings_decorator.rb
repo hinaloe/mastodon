@@ -84,6 +84,7 @@ class UserSettingsDecorator
 
     account.update!(feature_approval_policy: Account.feature_approval_policy_for(feature_policy_preference))
     ActivityPub::UpdateDistributionWorker.perform_async(account.id)
+    RevokeDisallowedCollectionItemsWorker.perform_async(account.id)
   end
 
   def unfollow_modal_preference
