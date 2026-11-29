@@ -56,17 +56,27 @@ export const loadPending = () => ({
   type: NOTIFICATIONS_LOAD_PENDING,
 });
 
+// Edits of quoted posts follow the settings of edits, as upstream
+export const settingTypeOf = type => type === 'quoted_update' ? 'update' : type;
+
+// The quick filter of mentions also shows quotes, as upstream
+export const filterIncludesType = (filter, type) => filter === settingTypeOf(type) || (filter === 'mention' && type === 'quote');
+
+// Message ids of the titles of desktop notifications
+const titleMessageIdOf = type => type === 'quote' ? 'notification.label.quote' : `notification.${type}`;
+
 export function updateNotifications(notification, intlMessages, intlLocale) {
   return (dispatch, getState) => {
+    const settingType  = settingTypeOf(notification.type);
     const activeFilter = getState().getIn(['settings', 'notifications', 'quickFilter', 'active']);
-    const showInColumn = activeFilter === 'all' ? getState().getIn(['settings', 'notifications', 'shows', notification.type], true) : activeFilter === notification.type;
-    const showAlert    = getState().getIn(['settings', 'notifications', 'alerts', notification.type], true);
-    const playSound    = getState().getIn(['settings', 'notifications', 'sounds', notification.type], true);
+    const showInColumn = activeFilter === 'all' ? getState().getIn(['settings', 'notifications', 'shows', settingType], true) : filterIncludesType(activeFilter, notification.type);
+    const showAlert    = getState().getIn(['settings', 'notifications', 'alerts', settingType], true);
+    const playSound    = getState().getIn(['settings', 'notifications', 'sounds', settingType], true);
     const filters      = getFiltersRegex(getState(), { contextType: 'notifications' });
 
     let filtered = false;
 
-    if (['mention', 'status'].includes(notification.type)) {
+    if (['mention', 'quote', 'status'].includes(notification.type)) {
       const dropRegex   = filters[0];
       const regex       = filters[1];
       const searchIndex = searchTextFromRawStatus(notification.status);
@@ -108,7 +118,7 @@ export function updateNotifications(notification, intlMessages, intlLocale) {
 
     // Desktop notifications
     if (typeof window.Notification !== 'undefined' && showAlert && !filtered) {
-      const title = new IntlMessageFormat(intlMessages[`notification.${notification.type}`], intlLocale).format({ name: notification.account.display_name.length > 0 ? notification.account.display_name : notification.account.username });
+      const title = new IntlMessageFormat(intlMessages[titleMessageIdOf(notification.type)], intlLocale).format({ name: notification.account.display_name.length > 0 ? notification.account.display_name : notification.account.username });
       const body  = (notification.status && notification.status.spoiler_text.length > 0) ? notification.status.spoiler_text : unescapeHTML(notification.status ? notification.status.content : '');
 
       const notify = new Notification(title, { body, icon: notification.account.avatar, tag: notification.id });
@@ -121,22 +131,28 @@ export function updateNotifications(notification, intlMessages, intlLocale) {
   };
 };
 
-const excludeTypesFromSettings = state => state.getIn(['settings', 'notifications', 'shows']).filter(enabled => !enabled).keySeq().toJS();
+export const excludeTypesFromSettings = state => {
+  const types = state.getIn(['settings', 'notifications', 'shows']).filter(enabled => !enabled).keySeq().toJS();
 
-const excludeTypesFromFilter = filter => {
+  return types.includes('update') ? types.concat(['quoted_update']) : types;
+};
+
+export const excludeTypesFromFilter = filter => {
   const allTypes = ImmutableList([
     'follow',
     'follow_request',
     'favourite',
     'reblog',
     'mention',
+    'quote',
     'poll',
     'status',
     'update',
+    'quoted_update',
     'admin.sign_up',
   ]);
 
-  return allTypes.filterNot(item => item === filter).toJS();
+  return allTypes.filterNot(item => filterIncludesType(filter, item)).toJS();
 };
 
 const noOp = () => {};
