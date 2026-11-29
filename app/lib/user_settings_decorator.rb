@@ -19,6 +19,7 @@ class UserSettingsDecorator
     user.settings['interactions']        = merged_interactions if change?('interactions')
     user.settings['default_privacy']     = default_privacy_preference if change?('setting_default_privacy')
     user.settings['default_sensitive']   = default_sensitive_preference if change?('setting_default_sensitive')
+    user.settings['default_quote_policy'] = default_quote_policy_preference if change?('setting_default_quote_policy') && valid_quote_policy?
     user.settings['default_language']    = default_language_preference if change?('setting_default_language')
     user.settings['unfollow_modal']      = unfollow_modal_preference if change?('setting_unfollow_modal')
     user.settings['boost_modal']         = boost_modal_preference if change?('setting_boost_modal')
@@ -55,6 +56,14 @@ class UserSettingsDecorator
 
   def default_sensitive_preference
     boolean_cast_setting 'setting_default_sensitive'
+  end
+
+  def default_quote_policy_preference
+    settings['setting_default_quote_policy']
+  end
+
+  def valid_quote_policy?
+    Status::QUOTE_POLICIES.include?(default_quote_policy_preference)
   end
 
   def unfollow_modal_preference

@@ -1426,6 +1426,10 @@ ja:
       total_votes:
         other: "%{count}票"
       vote: 投票
+    quote_policies:
+      followers: フォロワーのみ
+      nobody: 自分のみ
+      public: 誰でも
     show_more: もっと見る
     show_newer: 新しいものを表示
     show_older: 古いものを表示

@@ -50,6 +50,7 @@ class Api::V1::StatusesController < Api::BaseController
       visibility: status_params[:visibility],
       language: status_params[:language],
       scheduled_at: status_params[:scheduled_at],
+      quote_approval_policy: status_params[:quote_approval_policy],
       application: doorkeeper_token.application,
       poll: status_params[:poll],
       idempotency: request.headers['Idempotency-Key'],
@@ -114,6 +115,7 @@ class Api::V1::StatusesController < Api::BaseController
       :visibility,
       :language,
       :scheduled_at,
+      :quote_approval_policy,
       media_ids: [],
       poll: [
         :multiple,

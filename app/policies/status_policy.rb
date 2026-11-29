@@ -23,6 +23,10 @@ class StatusPolicy < ApplicationPolicy
     end
   end
 
+  def quote?
+    show? && !blocking_author? && record.quote_policy_for_account(current_account) != :denied
+  end
+
   def reblog?
     !requires_mention? && (!private? || owned?) && show? && !blocking_author?
   end

@@ -26,6 +26,8 @@
 #  edited_at                    :datetime
 #  trendable                    :boolean
 #  ordered_media_attachment_ids :bigint(8)        is an Array
+#  fetched_replies_at           :datetime
+#  quote_approval_policy        :integer          default(0), not null
 #
 
 class Status < ApplicationRecord
@@ -37,6 +39,7 @@ class Status < ApplicationRecord
   include StatusThreadingConcern
   include StatusSnapshotConcern
   include StatusFetchRepliesConcern
+  include StatusInteractionPolicyConcern
   include RateLimitable
 
   rate_limit by: :account, family: :statuses

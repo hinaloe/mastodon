@@ -270,6 +270,13 @@ class User < ApplicationRecord
     settings.default_privacy || (account.locked? ? 'private' : 'public')
   end
 
+  # Who can quote new public and unlisted posts, one of
+  # `Status::QUOTE_POLICIES`
+  def setting_default_quote_policy
+    policy = settings.default_quote_policy
+    Status::QUOTE_POLICIES.include?(policy) ? policy : 'public'
+  end
+
   def allows_digest_emails?
     settings.notification_emails['digest']
   end

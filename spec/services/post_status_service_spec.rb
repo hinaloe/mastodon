@@ -104,6 +104,48 @@ RSpec.describe PostStatusService, type: :service do
     expect(status.visibility).to eq "private"
   end
 
+  describe 'quote approval policy' do
+    let(:public_policy) { InteractionPolicy::POLICY_FLAGS[:public] << 16 }
+    let(:followers_policy) { InteractionPolicy::POLICY_FLAGS[:followers] << 16 }
+
+    it 'lets anyone quote by default' do
+      status = create_status_with_options
+
+      expect(status.quote_approval_policy).to eq public_policy
+    end
+
+    it 'uses the default policy of the user' do
+      account = Fabricate(:account)
+      account.user.settings['default_quote_policy'] = 'followers'
+
+      status = subject.call(account, text: 'test')
+
+      expect(status.quote_approval_policy).to eq followers_policy
+    end
+
+    it 'uses the given policy over the default one' do
+      status = create_status_with_options(quote_approval_policy: 'nobody')
+
+      expect(status.quote_approval_policy).to eq 0
+    end
+
+    it 'does not let others quote followers-only posts' do
+      status = create_status_with_options(visibility: 'private', quote_approval_policy: 'public')
+
+      expect(status.quote_approval_policy).to eq 0
+    end
+
+    it 'does not let others quote direct posts' do
+      status = create_status_with_options(visibility: 'direct', quote_approval_policy: 'public')
+
+      expect(status.quote_approval_policy).to eq 0
+    end
+
+    it 'raises on an unknown policy' do
+      expect { create_status_with_options(quote_approval_policy: 'everyone') }.to raise_error ActiveRecord::RecordInvalid
+    end
+  end
+
   it 'creates a status with limited visibility for silenced users' do
     status = subject.call(Fabricate(:account, silenced: true), text: 'test', visibility: :public)
 

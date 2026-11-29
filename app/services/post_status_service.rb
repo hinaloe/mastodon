@@ -11,6 +11,7 @@ class PostStatusService < BaseService
   # @param [Hash] options
   # @option [String] :text Message
   # @option [Status] :thread Optional status to reply to
+  # @option [String] :quote_approval_policy Who can quote the post, one of `public`, `followers` or `nobody`; defaults to the user's setting
   # @option [Boolean] :sensitive
   # @option [String] :visibility
   # @option [String] :spoiler_text
@@ -55,6 +56,7 @@ class PostStatusService < BaseService
     @visibility   = :unlisted if @visibility&.to_sym == :public && @account.silenced?
     @scheduled_at = @options[:scheduled_at]&.to_datetime
     @scheduled_at = nil if scheduled_in_the_past?
+    @quote_approval_policy = Status.quote_approval_policy_for(@options[:quote_approval_policy].presence || @account.user&.setting_default_quote_policy || 'public')
   rescue ArgumentError
     raise ActiveRecord::RecordInvalid
   end
@@ -169,6 +171,7 @@ class PostStatusService < BaseService
       language: valid_locale_cascade(@options[:language], @account.user&.preferred_posting_language, I18n.default_locale),
       application: @options[:application],
       rate_limit: @options[:with_rate_limit],
+      quote_approval_policy: @quote_approval_policy,
     }.compact
   end
 

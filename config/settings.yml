@@ -17,6 +17,7 @@ defaults: &defaults
   timeline_preview: true
   show_staff_badge: true
   default_sensitive: false
+  default_quote_policy: 'public'
   unfollow_modal: false
   boost_modal: false
   delete_modal: true
