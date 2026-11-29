@@ -4,6 +4,7 @@ import ImmutablePropTypes from 'react-immutable-proptypes';
 import Avatar from '../../../components/avatar';
 import DisplayName from '../../../components/display_name';
 import StatusContent from '../../../components/status_content';
+import QuotedStatus from '../../../components/quoted_status';
 import MediaGallery from '../../../components/media_gallery';
 import { Link } from 'react-router-dom';
 import { injectIntl, defineMessages, FormattedDate } from 'react-intl';
@@ -257,6 +258,8 @@ class DetailedStatus extends ImmutablePureComponent {
           </a>
 
           <StatusContent status={status} expanded={!status.get('hidden')} onExpandedToggle={this.handleExpandedToggle} />
+
+          {status.get('quote') && (status.get('spoiler_text').length === 0 || !status.get('hidden')) && <QuotedStatus quote={status.get('quote')} />}
 
           {media}
 
