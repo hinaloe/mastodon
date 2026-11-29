@@ -150,6 +150,15 @@ RSpec.describe ActivityPub::Activity::Add do
       end
     end
 
+    context 'when the target has no id and the account does not announce featured collections' do
+      let(:account) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor/1', collections_url: nil) }
+      let(:activity_json) { super().merge('target' => { 'type' => 'OrderedCollection' }) }
+
+      it 'ignores the activity' do
+        expect { subject.perform }.to_not change(Collection, :count)
+      end
+    end
+
     context 'when the account does not announce featured collections' do
       let(:account) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor/1', collections_url: '') }
 

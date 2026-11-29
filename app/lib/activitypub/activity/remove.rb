@@ -2,15 +2,17 @@
 
 class ActivityPub::Activity::Remove < ActivityPub::Activity
   def perform
-    return if @json['target'].blank?
+    target_uri = value_or_id(@json['target'])
+    # A target without an id would otherwise match missing collection URIs
+    return if target_uri.blank?
 
-    case value_or_id(@json['target'])
+    case target_uri
     when @account.featured_collection_url
       remove_featured
     when @account.collections_url.presence
       remove_collection
     else
-      @collection = @account.collections.find_by(uri: value_or_id(@json['target']))
+      @collection = @account.collections.find_by(uri: target_uri)
       remove_collection_item if @collection
     end
   end

@@ -47,6 +47,15 @@ RSpec.describe ActivityPub::Activity::Remove do
       expect { subject.perform }.to change(Collection, :count).by(-1)
     end
 
+    context 'when the target has no id and the account announces no collections' do
+      let(:account) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor/1', collections_url: nil) }
+      let(:json) { super().merge('target' => { 'type' => 'OrderedCollection' }) }
+
+      it 'keeps the collection' do
+        expect { subject.perform }.to_not change(Collection, :count)
+      end
+    end
+
     context 'when the collection belongs to someone else' do
       let!(:collection) { Fabricate(:remote_collection) }
 
