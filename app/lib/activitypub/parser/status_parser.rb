@@ -121,7 +121,7 @@ class ActivityPub::Parser::StatusParser
     return if lang.blank?
 
     NORMALIZED_LOCALE_NAMES.fetch(lang.downcase.to_sym) do
-      NORMALIZED_LOCALE_NAMES.fetch(lang.split(/[-_]/).first.downcase.to_sym, lang)
+      NORMALIZED_LOCALE_NAMES.fetch(lang.split(/[-_]/).first.to_s.downcase.to_sym, lang)
     end.to_s
   end
 

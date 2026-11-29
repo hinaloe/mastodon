@@ -38,6 +38,14 @@ RSpec.describe ActivityPub::Parser::StatusParser do
       end
     end
 
+    context 'with a malformed language' do
+      let(:language) { '-' }
+
+      it 'keeps it as is' do
+        expect(subject.language).to eq '-'
+      end
+    end
+
     context 'with an unknown language' do
       let(:language) { 'xx-YY' }
 
