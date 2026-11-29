@@ -5,12 +5,13 @@ import { search as emojiSearch } from '../features/emoji/emoji_mart_search_light
 import { tagHistory } from '../settings';
 import { useEmoji } from './emojis';
 import resizeImage from '../utils/resize_image';
-import { importFetchedAccounts } from './importer';
+import { importFetchedAccounts, importFetchedStatus } from './importer';
 import { updateTimeline } from './timelines';
 import { showAlertForError } from './alerts';
 import { showAlert } from './alerts';
 import { openModal } from './modal';
 import { defineMessages } from 'react-intl';
+import { getQuotePermission, isQuoteAllowed } from '../utils/quotes';
 
 let cancelFetchComposeSuggestionsAccounts, cancelFetchComposeSuggestionsTags;
 
@@ -72,9 +73,20 @@ export const COMPOSE_CHANGE_MEDIA_FOCUS       = 'COMPOSE_CHANGE_MEDIA_FOCUS';
 
 export const COMPOSE_SET_STATUS = 'COMPOSE_SET_STATUS';
 
+export const COMPOSE_QUOTE               = 'COMPOSE_QUOTE';
+export const COMPOSE_QUOTE_CANCEL        = 'COMPOSE_QUOTE_CANCEL';
+export const COMPOSE_QUOTE_POLICY_CHANGE = 'COMPOSE_QUOTE_POLICY_CHANGE';
+
 const messages = defineMessages({
   uploadErrorLimit: { id: 'upload_error.limit', defaultMessage: 'File upload limit exceeded.' },
   uploadErrorPoll:  { id: 'upload_error.poll', defaultMessage: 'File upload not allowed with polls.' },
+  uploadErrorQuote: { id: 'upload_error.quote', defaultMessage: 'File upload not allowed with quotes.' },
+  quoteErrorEdit: { id: 'quote_error.edit', defaultMessage: 'Quotes cannot be added when editing a post.' },
+  quoteErrorPoll: { id: 'quote_error.poll', defaultMessage: 'Quoting is not allowed with polls.' },
+  quoteErrorPrivateMention: { id: 'quote_error.private_mentions', defaultMessage: 'Quoting is not allowed with direct mentions.' },
+  quoteErrorQuote: { id: 'quote_error.quote', defaultMessage: 'Only one quote at a time is allowed.' },
+  quoteErrorUnauthorized: { id: 'quote_error.unauthorized', defaultMessage: 'You are not authorized to quote this post.' },
+  quoteErrorUpload: { id: 'quote_error.upload', defaultMessage: 'Quoting is not allowed with media attachments.' },
 });
 
 const COMPOSE_PANEL_BREAKPOINT = 600 + (285 * 1) + (10 * 1);
@@ -109,6 +121,83 @@ export function replyCompose(status, routerHistory) {
     });
 
     ensureComposeIsVisible(getState, routerHistory);
+  };
+};
+
+// Why the post being composed cannot quote another one, as upstream
+const quoteComposeError = compose => {
+  if (compose.get('id')) {
+    return messages.quoteErrorEdit;
+  } else if (compose.get('privacy') === 'direct') {
+    return messages.quoteErrorPrivateMention;
+  } else if (compose.get('poll')) {
+    return messages.quoteErrorPoll;
+  } else if (compose.get('is_uploading') || compose.get('media_attachments').size > 0) {
+    return messages.quoteErrorUpload;
+  } else if (compose.get('quoted_status_id')) {
+    return messages.quoteErrorQuote;
+  }
+
+  return null;
+};
+
+// Attaches a status to the post being composed, once it is known the viewer
+// can quote it. Statuses received through public streams do not say whether
+// the viewer can, so they are fetched again first.
+export function quoteCompose(status, routerHistory) {
+  return (dispatch, getState) => {
+    const error = quoteComposeError(getState().get('compose'));
+
+    if (error) {
+      dispatch(showAlert(undefined, error));
+      return;
+    }
+
+    const me = getState().getIn(['meta', 'me']);
+    const relationship = getState().getIn(['relationships', status.getIn(['account', 'id'])]);
+    const permission = getQuotePermission(status, { me, relationship });
+
+    const attach = quotedStatus => {
+      dispatch({
+        type: COMPOSE_QUOTE,
+        status: quotedStatus,
+      });
+
+      ensureComposeIsVisible(getState, routerHistory);
+    };
+
+    if (permission === 'automatic' || permission === 'manual') {
+      attach(status);
+    } else if (isQuoteAllowed(permission)) {
+      api(getState).get(`/api/v1/statuses/${status.get('id')}`).then(({ data }) => {
+        dispatch(importFetchedStatus(data));
+
+        const { current_user } = data.quote_approval || {};
+
+        if (current_user === 'automatic' || current_user === 'manual') {
+          attach(getState().getIn(['statuses', data.id]));
+        } else {
+          dispatch(showAlert(undefined, messages.quoteErrorUnauthorized));
+        }
+      }).catch(error => {
+        dispatch(showAlertForError(error));
+      });
+    } else {
+      dispatch(showAlert(undefined, messages.quoteErrorUnauthorized));
+    }
+  };
+};
+
+export function cancelQuoteCompose() {
+  return {
+    type: COMPOSE_QUOTE_CANCEL,
+  };
+};
+
+export function changeComposeQuotePolicy(value) {
+  return {
+    type: COMPOSE_QUOTE_POLICY_CHANGE,
+    value,
   };
 };
 
@@ -151,8 +240,12 @@ export function submitCompose(routerHistory) {
     const status   = getState().getIn(['compose', 'text'], '');
     const media    = getState().getIn(['compose', 'media_attachments']);
     const statusId = getState().getIn(['compose', 'id'], null);
+    const hasQuote = !!getState().getIn(['compose', 'quoted_status_id']);
+    const spoiler  = getState().getIn(['compose', 'spoiler']) ? getState().getIn(['compose', 'spoiler_text'], '') : '';
+    const privacy  = getState().getIn(['compose', 'privacy']);
 
-    if ((!status || !status.length) && media.size === 0) {
+    // Quotes only need a content warning, as upstream
+    if ((!status || !status.length) && media.size === 0 && !(hasQuote && spoiler.length > 0)) {
       return;
     }
 
@@ -166,10 +259,12 @@ export function submitCompose(routerHistory) {
         in_reply_to_id: getState().getIn(['compose', 'in_reply_to'], null),
         media_ids: media.map(item => item.get('id')),
         sensitive: getState().getIn(['compose', 'sensitive']),
-        spoiler_text: getState().getIn(['compose', 'spoiler']) ? getState().getIn(['compose', 'spoiler_text'], '') : '',
-        visibility: getState().getIn(['compose', 'privacy']),
+        spoiler_text: spoiler,
+        visibility: privacy,
         poll: getState().getIn(['compose', 'poll'], null),
         language: getState().getIn(['compose', 'language']),
+        quoted_status_id: statusId === null ? getState().getIn(['compose', 'quoted_status_id']) : undefined,
+        quote_approval_policy: privacy === 'private' || privacy === 'direct' ? 'nobody' : getState().getIn(['compose', 'quote_policy']),
       },
       headers: {
         'Idempotency-Key': getState().getIn(['compose', 'idempotencyKey']),
@@ -242,6 +337,11 @@ export function uploadCompose(files) {
 
     if (getState().getIn(['compose', 'poll'])) {
       dispatch(showAlert(undefined, messages.uploadErrorPoll));
+      return;
+    }
+
+    if (getState().getIn(['compose', 'quoted_status_id'])) {
+      dispatch(showAlert(undefined, messages.uploadErrorQuote));
       return;
     }
 
@@ -654,10 +754,27 @@ export function changeComposeSpoilerText(text) {
   };
 };
 
+// Direct posts cannot quote, so switching to them replaces the quote with a
+// link to the quoted post, as upstream does
 export function changeComposeVisibility(value) {
-  return {
-    type: COMPOSE_VISIBILITY_CHANGE,
-    value,
+  return (dispatch, getState) => {
+    const quotedStatusId = getState().getIn(['compose', 'quoted_status_id']);
+
+    if (value === 'direct' && quotedStatusId) {
+      const url  = getState().getIn(['statuses', quotedStatusId, 'url']);
+      const text = getState().getIn(['compose', 'text']);
+
+      dispatch(cancelQuoteCompose());
+
+      if (url && !text.includes(url)) {
+        dispatch(changeCompose(text.trim() ? `${text}\n\n${url}` : url));
+      }
+    }
+
+    dispatch({
+      type: COMPOSE_VISIBILITY_CHANGE,
+      value,
+    });
   };
 };
 

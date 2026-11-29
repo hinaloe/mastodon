@@ -1,5 +1,5 @@
 import { fromJS } from 'immutable';
-import { getQuoteDisplayState, isQuotedStatusDisplayed } from '../quotes';
+import { getQuoteDisplayState, getQuotePermission, isQuoteAllowed, isQuotedStatusDisplayed } from '../quotes';
 
 const quotedStatus = fromJS({ id: '1', account: '10', search_index: 'hello cats' });
 const account = fromJS({ id: '10', acct: 'bob@example.org' });
@@ -68,5 +68,54 @@ describe('isQuotedStatusDisplayed', () => {
     expect(isQuotedStatusDisplayed({ state: 'pending', quoted_status: null })).toBe(false);
     expect(isQuotedStatusDisplayed({ state: 'revoked', quoted_status: null })).toBe(false);
     expect(isQuotedStatusDisplayed({ state: 'accepted', quoted_status: null })).toBe(false);
+  });
+});
+
+describe('getQuotePermission', () => {
+  const makeStatus = (attributes = {}) => fromJS({
+    id: '1',
+    visibility: 'public',
+    account: { id: '10' },
+    quote_approval: { automatic: ['public'], manual: [], current_user: 'automatic' },
+    ...attributes,
+  });
+
+  it('denies anonymous viewers', () => {
+    expect(getQuotePermission(makeStatus(), {})).toEqual('denied');
+  });
+
+  it('follows what the server said the viewer can do', () => {
+    expect(getQuotePermission(makeStatus(), { me: '20' })).toEqual('automatic');
+    expect(getQuotePermission(makeStatus({ quote_approval: { automatic: [], manual: ['public'], current_user: 'manual' } }), { me: '20' })).toEqual('manual');
+  });
+
+  it('does not let followers-only and direct posts of others be quoted', () => {
+    expect(getQuotePermission(makeStatus({ visibility: 'private' }), { me: '20' })).toEqual('private');
+    expect(getQuotePermission(makeStatus({ visibility: 'direct' }), { me: '20' })).toEqual('private');
+  });
+
+  it('lets authors quote their own followers-only posts', () => {
+    expect(getQuotePermission(makeStatus({ visibility: 'private', account: { id: '20' } }), { me: '20' })).toEqual('automatic');
+  });
+
+  it('lets the viewer try when a post anyone can quote was rendered without a viewer', () => {
+    const status = makeStatus({ quote_approval: { automatic: ['public'], manual: [], current_user: 'denied' } });
+
+    expect(getQuotePermission(status, { me: '20' })).toEqual('unknown');
+    expect(isQuoteAllowed(getQuotePermission(status, { me: '20' }))).toBe(true);
+  });
+
+  it('only lets followers try when followers can quote the post', () => {
+    const status = makeStatus({ quote_approval: { automatic: ['followers'], manual: [], current_user: 'denied' } });
+
+    expect(getQuotePermission(status, { me: '20' })).toEqual('followers');
+    expect(getQuotePermission(status, { me: '20', relationship: fromJS({ following: true }) })).toEqual('unknown');
+  });
+
+  it('denies posts nobody else can quote', () => {
+    const status = makeStatus({ quote_approval: { automatic: [], manual: [], current_user: 'denied' } });
+
+    expect(getQuotePermission(status, { me: '20' })).toEqual('denied');
+    expect(isQuoteAllowed(getQuotePermission(status, { me: '20' }))).toBe(false);
   });
 });

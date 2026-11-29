@@ -48,3 +48,50 @@ export const getQuoteDisplayState = (state, { quotedStatus, account, relationshi
 
   return state;
 };
+
+const QUOTABLE_VISIBILITIES = ['public', 'unlisted'];
+
+// Whether the viewer can quote a status, from its `quote_approval`, as
+// upstream does. Returns `automatic` or `manual` when the server said so,
+// `private` for posts which cannot be quoted because of their visibility,
+// `followers` when only followers of the author can, and `denied`.
+//
+// Unlike upstream, which hydrates every payload for its viewer, posts
+// received through public and hashtag streams are rendered without one, so
+// they always say `denied`. When the policy could let the viewer quote such
+// a post, `unknown` is returned instead: the post is then fetched again
+// before quoting it.
+//
+// `status` is a status with its account, and `relationship` the
+// relationship of the viewer with its author, if known.
+export const getQuotePermission = (status, { me, relationship } = {}) => {
+  if (!me || !status) {
+    return 'denied';
+  }
+
+  const visibility = status.get('visibility');
+  const isMine = status.getIn(['account', 'id']) === me;
+
+  if (!(QUOTABLE_VISIBILITIES.includes(visibility) || (isMine && visibility === 'private'))) {
+    return 'private';
+  }
+
+  const currentUser = status.getIn(['quote_approval', 'current_user']);
+
+  if (currentUser === 'automatic' || currentUser === 'manual') {
+    return currentUser;
+  }
+
+  const policies = [status.getIn(['quote_approval', 'automatic']), status.getIn(['quote_approval', 'manual'])];
+  const allows = key => policies.some(policy => policy && policy.includes(key));
+
+  if (allows('public')) {
+    return currentUser === 'denied' ? 'unknown' : 'denied';
+  } else if (allows('followers')) {
+    return relationship && relationship.get('following') ? 'unknown' : 'followers';
+  }
+
+  return 'denied';
+};
+
+export const isQuoteAllowed = permission => ['automatic', 'manual', 'unknown'].includes(permission);

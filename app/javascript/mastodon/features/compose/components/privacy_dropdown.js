@@ -160,6 +160,15 @@ class PrivacyDropdown extends React.PureComponent {
     noDirect: PropTypes.bool,
     container: PropTypes.func,
     disabled: PropTypes.bool,
+    // Other choices than visibilities, such as who can quote the post
+    options: PropTypes.arrayOf(PropTypes.shape({
+      icon: PropTypes.string.isRequired,
+      value: PropTypes.string.isRequired,
+      text: PropTypes.string.isRequired,
+      meta: PropTypes.string,
+    })),
+    icon: PropTypes.string,
+    title: PropTypes.string,
     intl: PropTypes.object.isRequired,
   };
 
@@ -234,6 +243,11 @@ class PrivacyDropdown extends React.PureComponent {
   componentWillMount () {
     const { intl: { formatMessage } } = this.props;
 
+    if (this.props.options) {
+      this.options = this.props.options;
+      return;
+    }
+
     this.options = [
       { icon: 'globe', value: 'public', text: formatMessage(messages.public_short), meta: formatMessage(messages.public_long) },
       { icon: 'unlock', value: 'unlisted', text: formatMessage(messages.unlisted_short), meta: formatMessage(messages.unlisted_long) },
@@ -248,7 +262,7 @@ class PrivacyDropdown extends React.PureComponent {
   }
 
   render () {
-    const { value, container, disabled, intl } = this.props;
+    const { value, container, disabled, icon, title, intl } = this.props;
     const { open, placement } = this.state;
 
     const valueOption = this.options.find(item => item.value === value);
@@ -258,8 +272,8 @@ class PrivacyDropdown extends React.PureComponent {
         <div className={classNames('privacy-dropdown__value', { active: this.options.indexOf(valueOption) === (placement === 'bottom' ? 0 : (this.options.length - 1)) })}>
           <IconButton
             className='privacy-dropdown__value-icon'
-            icon={valueOption.icon}
-            title={intl.formatMessage(messages.change_privacy)}
+            icon={icon || valueOption.icon}
+            title={title || intl.formatMessage(messages.change_privacy)}
             size={18}
             expanded={open}
             active={open}

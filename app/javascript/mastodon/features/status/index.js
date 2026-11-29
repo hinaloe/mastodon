@@ -24,6 +24,7 @@ import {
   replyCompose,
   mentionCompose,
   directCompose,
+  quoteCompose,
 } from '../../actions/compose';
 import {
   muteStatus,
@@ -234,6 +235,10 @@ class Status extends ImmutablePureComponent {
     } else {
       dispatch(replyCompose(status, this.context.router.history));
     }
+  }
+
+  handleQuoteClick = (status, router) => {
+    this.props.dispatch(quoteCompose(status, router));
   }
 
   handleModalReblog = (status, privacy) => {
@@ -570,6 +575,7 @@ class Status extends ImmutablePureComponent {
                   onReply={this.handleReplyClick}
                   onFavourite={this.handleFavouriteClick}
                   onReblog={this.handleReblogClick}
+                  onQuote={this.handleQuoteClick}
                   onBookmark={this.handleBookmarkClick}
                   onDelete={this.handleDeleteClick}
                   onEdit={this.handleEditClick}
