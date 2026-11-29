@@ -299,7 +299,15 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
         else
           quote = @status.quote
           quote.update(approval_uri: nil, state: :pending, legacy: @status_parser.legacy_quote?) if quote.approval_uri.present? && quote.approval_uri != approval_uri
-          quote.update(state: :deleted) if @status_parser.deleted_quote? && !quote.deleted?
+
+          if @status_parser.deleted_quote? && !quote.deleted?
+            quote.update(state: :deleted)
+            @quote_changed = true
+          elsif !@status_parser.deleted_quote? && quote.deleted?
+            # The post now quotes an existing post instead of a deleted one
+            quote.update(state: :pending, approval_uri: nil, legacy: @status_parser.legacy_quote?)
+            @quote_changed = true
+          end
         end
       else
         quote = Quote.create(status: @status, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)

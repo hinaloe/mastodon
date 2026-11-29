@@ -686,6 +686,19 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       end
     end
 
+    context 'when a quote of a deleted post is changed to quote an existing post through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: nil, approval_uri: nil, state: :deleted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'verifies the quote again' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(id: quote.id, quoted_status: quoted_status, approval_uri: approval_uri, state: 'accepted')
+        expect(status.edited_at).to_not be_nil
+      end
+    end
+
     context 'when the verification of a quote added by an explicit update fails unexpectedly' do
       let(:updated) { '2021-09-08T22:39:25Z' }
       let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
