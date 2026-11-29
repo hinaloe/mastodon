@@ -24,6 +24,18 @@ describe StatusReachFinder do
         end
       end
 
+      context 'when it has been quoted by a remote account' do
+        let(:bob) { Fabricate(:account, username: 'bob', domain: 'foo.bar', protocol: :activitypub, inbox_url: 'https://foo.bar/inbox') }
+
+        before do
+          Fabricate(:quote, status: Fabricate(:status, account: bob, uri: 'https://foo.bar/statuses/1'), quoted_status: status)
+        end
+
+        it 'includes the inbox of the quoting account' do
+          expect(subject.inboxes).to include 'https://foo.bar/inbox'
+        end
+      end
+
       context 'when it has been reblogged by a remote account' do
         let(:bob) { Fabricate(:account, username: 'bob', domain: 'foo.bar', protocol: :activitypub, inbox_url: 'https://foo.bar/inbox') }
 

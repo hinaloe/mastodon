@@ -20,6 +20,8 @@
 # A post quoting another post (FEP-044f). Only remote quote posts are
 # received for now; the quote is shown once the quoted account approved it.
 class Quote < ApplicationRecord
+  include Paginable
+
   enum :state,
        { pending: 0, accepted: 1, rejected: 2, revoked: 3, deleted: 4 },
        validate: true

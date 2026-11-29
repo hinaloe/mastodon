@@ -367,6 +367,11 @@ Rails.application.routes.draw do
         scope module: :statuses do
           resources :reblogged_by, controller: :reblogged_by_accounts, only: :index
           resources :favourited_by, controller: :favourited_by_accounts, only: :index
+          resources :quotes, only: :index do
+            member do
+              post :revoke
+            end
+          end
           resource :reblog, only: :create
           post :unreblog, to: 'reblogs#destroy'
 
