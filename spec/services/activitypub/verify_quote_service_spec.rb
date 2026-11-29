@@ -212,12 +212,11 @@ RSpec.describe ActivityPub::VerifyQuoteService, type: :service do
             .to_return(status: 302, headers: { 'Location': 'https://b.example.com/approvals/elsewhere' })
         end
 
-        it 'does not follow the redirect nor accept the quote' do
+        it 'does not follow the redirect and rejects the quote for good' do
           expect { subject.call(quote, approval_uri_arg) }
-            .to raise_error(Mastodon::UnexpectedResponseError)
+            .to change(quote, :state).to('rejected')
 
           expect(a_request(:get, 'https://b.example.com/approvals/elsewhere')).to_not have_been_made
-          expect(quote.reload.state).to eq 'pending'
         end
       end
 

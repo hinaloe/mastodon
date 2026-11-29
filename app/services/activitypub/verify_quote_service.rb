@@ -96,6 +96,11 @@ class ActivityPub::VerifyQuoteService < BaseService
   # be served from the URI it claims
   def fetch_approval_document(uri)
     fetch_resource_without_id_validation(uri, @quote.account.followers.local.first, true, allow_redirects: false)
+  rescue Mastodon::UnexpectedResponseError => e
+    # Redirects are never followed, so retrying would not help
+    raise unless e.response.respond_to?(:code) && (300...400).cover?(e.response.code)
+
+    nil
   end
 
   def matching_type?
