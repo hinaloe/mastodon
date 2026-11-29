@@ -127,6 +127,49 @@ RSpec.describe ActivityPub::Activity::Update do
       end
     end
 
+    context 'with an edited Note that was not known before' do
+      let!(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor') }
+      let!(:recipient) { Fabricate(:account) }
+      let(:published) { 1.hour.ago.utc }
+
+      let(:json) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Update',
+          actor: ActivityPub::TagManager.instance.uri_for(sender),
+          object: {
+            type: 'Note',
+            id: 'https://example.com/statuses/2',
+            attributedTo: ActivityPub::TagManager.instance.uri_for(sender),
+            content: 'Hello @recipient',
+            published: published.iso8601,
+            updated: Time.now.utc.iso8601,
+            to: ActivityPub::TagManager.instance.uri_for(recipient),
+            tag: [{ type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(recipient) }],
+          },
+        }.with_indifferent_access
+      end
+
+      before do
+        subject.perform
+      end
+
+      it 'creates the post with the new mention' do
+        status = sender.statuses.find_by(uri: 'https://example.com/statuses/2')
+        expect(status).to_not be_nil
+        expect(status.mentions.map(&:account)).to include(recipient)
+      end
+
+      context 'when the post is older than a day' do
+        let(:published) { 2.days.ago.utc }
+
+        it 'ignores it' do
+          expect(sender.statuses.find_by(uri: 'https://example.com/statuses/2')).to be_nil
+        end
+      end
+    end
+
     context 'with an edited Article' do
       let!(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor') }
       let!(:status) { Fabricate(:status, account: sender, text: '<h2>Old title</h2>', uri: 'https://example.com/articles/1', created_at: 1.hour.ago) }
