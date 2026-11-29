@@ -26,6 +26,31 @@ RSpec.describe Api::V1::InCollectionsController, type: :controller do
       expect(body_as_json[:collections].first[:items].pluck(:id)).to eq [collection_item.id.to_s]
     end
 
+    context 'when the user revoked or refused inclusions' do
+      before do
+        Fabricate(:collection_item, account: user.account, state: :revoked)
+        Fabricate(:collection_item, account: user.account, state: :rejected)
+      end
+
+      it 'does not list these collections' do
+        get :index, params: { account_id: user.account.id }
+
+        expect(body_as_json[:collections].pluck(:id)).to eq [collection_item.collection_id.to_s]
+      end
+    end
+
+    context 'when the author of a collection is suspended' do
+      before do
+        Fabricate(:collection_item, account: user.account, collection: Fabricate(:remote_collection, account: Fabricate(:account, domain: 'example.com', suspended: true)))
+      end
+
+      it 'does not list the collection' do
+        get :index, params: { account_id: user.account.id }
+
+        expect(body_as_json[:collections].pluck(:id)).to eq [collection_item.collection_id.to_s]
+      end
+    end
+
     it 'refuses to list the collections of other accounts' do
       get :index, params: { account_id: Fabricate(:account).id }
 

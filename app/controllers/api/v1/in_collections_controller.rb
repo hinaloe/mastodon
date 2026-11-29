@@ -26,7 +26,10 @@ class Api::V1::InCollectionsController < Api::BaseController
   end
 
   def set_collections
+    # Unlike upstream, leave out the collections of suspended accounts
     @collections = @account.featured_in_collections
+                           .joins(:account)
+                           .merge(Account.without_suspended)
                            .with_tag
                            .order(id: :desc)
                            .offset(offset_param)

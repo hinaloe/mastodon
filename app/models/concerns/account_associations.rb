@@ -70,7 +70,7 @@ module AccountAssociations
     has_many :collections, inverse_of: :account, dependent: :destroy
     has_many :collection_items, inverse_of: :account, dependent: :destroy
     has_many :collection_item_revocations, inverse_of: :account, dependent: :delete_all
-    has_many :featured_in_collections, through: :collection_items, class_name: 'Collection', source: :collection
+    has_many :featured_in_collections, -> { merge(CollectionItem.pending_or_accepted) }, through: :collection_items, class_name: 'Collection', source: :collection
 
     # Account statuses cleanup policy
     has_one :statuses_cleanup_policy, class_name: 'AccountStatusesCleanupPolicy', inverse_of: :account, dependent: :destroy
