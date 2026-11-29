@@ -686,6 +686,23 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       end
     end
 
+    context 'when an edited status receives an older version without update date' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: 'https://quoted.example.com/approvals/old' } }
+
+      before do
+        status.update!(edited_at: Time.utc(2021, 9, 8, 22, 39, 25))
+      end
+
+      it 'ignores the older version' do
+        subject.call(status, json)
+
+        expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
+        expect(status.reload.text).to eq 'Hello world'
+        expect(a_request(:get, 'https://quoted.example.com/approvals/old')).to_not have_been_made
+      end
+    end
+
     context 'when the status removes a verified quote through an implicit update' do
       let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
       let(:quote_attributes) { {} }
