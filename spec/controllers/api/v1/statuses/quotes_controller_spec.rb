@@ -47,6 +47,23 @@ RSpec.describe Api::V1::Statuses::QuotesController, type: :controller do
         expect(response.headers['Link'].find_link(%w(rel prev)).href).to eq api_v1_status_quotes_url(status, limit: 1, since_id: accepted_quote.id)
       end
 
+      context 'with several visible quotes' do
+        let!(:newer_quote) { Fabricate(:quote, status: Fabricate(:status, visibility: :unlisted), quoted_status: status, state: :accepted) }
+
+        it 'paginates them from the newest one' do
+          get :index, params: { status_id: status.id, limit: 1 }
+
+          expect(body_as_json.pluck(:id)).to eq [newer_quote.status.id.to_s]
+          expect(response.headers['Link'].find_link(%w(rel next)).href).to eq api_v1_status_quotes_url(status, limit: 1, max_id: newer_quote.id)
+        end
+
+        it 'gives the older ones on the next page' do
+          get :index, params: { status_id: status.id, limit: 1, max_id: newer_quote.id }
+
+          expect(body_as_json.pluck(:id)).to eq [accepted_quote.status.id.to_s]
+        end
+      end
+
       context 'when the user follows the author of a followers-only quoting post' do
         before { user.account.follow!(accepted_private_quote.account) }
 
