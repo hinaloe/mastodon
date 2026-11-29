@@ -69,3 +69,7 @@
     interval: 1 minute
     class: Scheduler::AccountsStatusesCleanupScheduler
     queue: scheduler
+  collection_item_cleanup_scheduler:
+    interval: 1 hour
+    class: Scheduler::CollectionItemCleanupScheduler
+    queue: scheduler

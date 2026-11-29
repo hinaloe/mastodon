@@ -18,19 +18,14 @@ class RevokeCollectionItemService < BaseService
 
   private
 
-  def distribute_stamp_deletion!
-    ActivityPub::DeliveryWorker.push_bulk(inboxes) do |inbox_url|
-      [signed_activity_json, @account.id, inbox_url]
-    end
-  end
-
   # Unlike upstream, which also delivers through the reach of the collection
-  # on behalf of its author, only deliver as the featured account, to the
-  # author of the collection and to the other accounts it features
-  def inboxes
-    inboxes = @collection.accounts.where.not(domain: nil).inboxes
-    inboxes.unshift(@collection.account.inbox_url) if @collection.account.inbox_url.present?
-    inboxes.uniq
+  # on behalf of its author, only tell the author of the collection, as the
+  # featured account: Mastodon only handles this `Delete` for its own
+  # collections, and then tells others by removing the item
+  def distribute_stamp_deletion!
+    return if @collection.account.inbox_url.blank?
+
+    ActivityPub::DeliveryWorker.perform_async(signed_activity_json, @account.id, @collection.account.inbox_url)
   end
 
   def signed_activity_json

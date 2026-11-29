@@ -23,12 +23,11 @@ RSpec.describe RevokeCollectionItemService, type: :service do
       .to change { collection_item.reload.state }.from('accepted').to('revoked')
   end
 
-  it 'sends a signed `Delete` of the authorization to the author of the collection and to the other featured accounts' do
+  it 'sends a signed `Delete` of the authorization to the author of the collection only' do
     subject.call(collection_item)
 
     expect(ActivityPub::DeliveryWorker.jobs.map { |job| job['args'][1..2] }).to contain_exactly(
-      [account.id, collection.account.inbox_url],
-      [account.id, 'https://other.example.com/inbox']
+      [account.id, collection.account.inbox_url]
     )
 
     body = JSON.parse(ActivityPub::DeliveryWorker.jobs.first['args'][0])
