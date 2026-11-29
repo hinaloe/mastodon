@@ -40,6 +40,38 @@ RSpec.describe Api::V1::Statuses::QuotesController, type: :controller do
       end
     end
 
+    context 'with a token without a user' do
+      let(:status) { Fabricate(:status) }
+      let(:token) { Fabricate(:accessible_access_token, resource_owner_id: nil, scopes: scopes) }
+
+      it 'does not return the quotes that are not public' do
+        get :index, params: { status_id: status.id, limit: 2 }
+
+        expect(response).to have_http_status(200)
+        expect(body_as_json.pluck(:id)).to contain_exactly(accepted_quote.status.id.to_s)
+      end
+    end
+
+    context 'with a direct quoting post' do
+      let!(:accepted_direct_quote) { Fabricate(:quote, status: Fabricate(:status, visibility: :direct), quoted_status: status, state: :accepted) }
+
+      it 'lists it to the author of the quoted post' do
+        get :index, params: { status_id: status.id }
+
+        expect(body_as_json.pluck(:id)).to include(accepted_direct_quote.status.id.to_s, accepted_private_quote.status.id.to_s)
+      end
+
+      context 'with a different user than the post owner' do
+        let(:status) { Fabricate(:status) }
+
+        it 'does not list it' do
+          get :index, params: { status_id: status.id }
+
+          expect(body_as_json.pluck(:id)).to contain_exactly(accepted_quote.status.id.to_s)
+        end
+      end
+    end
+
     context 'with a wrong scope' do
       let(:scopes) { 'write:statuses' }
 

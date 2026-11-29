@@ -50,8 +50,13 @@ class Api::V1::Statuses::QuotesController < Api::BaseController
     statuses = quotes.filter_map { |quote| statuses_by_id[quote.status_id] }
 
     # The author of the quoted post can see all quotes of it, as they have
-    # been given access to them
-    statuses.reject! { |status| StatusFilter.new(status, current_account).filtered? } if current_account&.id != @status.account_id
+    # been given access to them. Unlike upstream, others are explicitly
+    # checked for access to each quoting post.
+    if current_account&.id != @status.account_id
+      statuses.select! { |status| StatusPolicy.new(current_account, status).show? }
+      statuses.reject! { |status| StatusFilter.new(status, current_account).filtered? }
+    end
+
     statuses
   end
 
