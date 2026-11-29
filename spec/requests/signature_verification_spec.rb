@@ -448,6 +448,24 @@ RSpec.describe 'signature verification concern' do
       end
     end
 
+    context 'with headers that Request signs for its RFC 9421 retry' do
+      def signed_by_request(verb, url, **options)
+        Request.new(verb, url, **options).on_behalf_of(actor, sign_with: actor_keypair.to_pem).send(:rfc9421_headers)
+      end
+
+      it 'verifies a POST', :aggregate_failures do
+        post '/activitypub/success', params: 'Hello world', headers: signed_by_request(:post, 'https://www.example.com/activitypub/success', body: 'Hello world')
+
+        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
+      end
+
+      it 'verifies a GET with a query string', :aggregate_failures do
+        get '/activitypub/success?foo=42', headers: signed_by_request(:get, 'https://www.example.com/activitypub/success?foo=42')
+
+        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
+      end
+    end
+
     context 'with a malformed Signature-Input header' do
       it 'returns 401 rather than an error', :aggregate_failures do
         get '/activitypub/signature_required', headers: {
