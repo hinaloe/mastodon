@@ -146,3 +146,67 @@ RSpec.describe ActivityPub::Activity::Reject do
     end
   end
 end
+
+RSpec.describe ActivityPub::Activity::Reject, 'of a QuoteRequest' do
+  subject { described_class.new(json, sender) }
+
+  let(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/bob') }
+  let(:recipient) { Fabricate(:account) }
+  let(:status) { Fabricate(:status, account: recipient, text: 'Quoting') }
+  let(:quoted_status) { Fabricate(:status, account: sender, uri: 'https://example.com/statuses/1') }
+  let(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status) }
+
+  let(:json) do
+    {
+      '@context': [
+        'https://www.w3.org/ns/activitystreams',
+        { QuoteRequest: 'https://w3id.org/fep/044f#QuoteRequest' },
+      ],
+      id: 'https://example.com/rejects/1',
+      type: 'Reject',
+      actor: ActivityPub::TagManager.instance.uri_for(sender),
+      object: {
+        id: quote.activity_uri,
+        type: 'QuoteRequest',
+        actor: ActivityPub::TagManager.instance.uri_for(recipient),
+        object: ActivityPub::TagManager.instance.uri_for(quoted_status),
+        instrument: ActivityPub::TagManager.instance.uri_for(status),
+      },
+    }.with_indifferent_access
+  end
+
+  before do
+    allow(DistributionWorker).to receive(:perform_async)
+  end
+
+  it 'marks the quote as rejected' do
+    expect { subject.perform }.to change { quote.reload.state }.from('pending').to('rejected')
+    expect(DistributionWorker).to have_received(:perform_async).with(status.id, { 'update' => true, 'skip_notifications' => true })
+  end
+
+  context 'when the quote had been accepted' do
+    before { quote.update!(state: :accepted, approval_uri: 'https://example.com/approvals/1') }
+
+    it 'marks the quote as revoked' do
+      expect { subject.perform }.to change { quote.reload.state }.from('accepted').to('revoked')
+      expect(quote.reload.approval_uri).to be_nil
+    end
+  end
+
+  context 'when the quoted status is not from the sender of the Reject' do
+    let(:quoted_status) { Fabricate(:status, account: Fabricate(:account, domain: 'other.example.com', uri: 'https://other.example.com/users/carol'), uri: 'https://other.example.com/statuses/1') }
+
+    it 'does not change the quote' do
+      expect { subject.perform }.to_not(change { quote.reload.state })
+      expect(DistributionWorker).to_not have_received(:perform_async)
+    end
+  end
+
+  context 'when the quoting post has been deleted' do
+    before { status.discard }
+
+    it 'does not raise and does not change the quote' do
+      expect { subject.perform }.to_not(change { quote.reload.state })
+    end
+  end
+end

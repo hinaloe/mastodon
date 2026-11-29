@@ -95,12 +95,18 @@ class ActivityPub::VerifyQuoteService < BaseService
   # of rejecting the quote, and do not follow redirects, as the document must
   # be served from the URI it claims
   def fetch_approval_document(uri)
-    fetch_resource_without_id_validation(uri, @quote.account.followers.local.first, true, allow_redirects: false)
+    fetch_resource_without_id_validation(uri, signing_account, true, allow_redirects: false)
   rescue Mastodon::UnexpectedResponseError => e
     # Redirects are never followed, so retrying would not help
     raise unless redirect_response?(e.response)
 
     nil
+  end
+
+  # The authorization of a quote may only be served to those who can see the
+  # quoting post, which its author always can
+  def signing_account
+    @quote.account.local? ? @quote.account : @quote.account.followers.local.first
   end
 
   def redirect_response?(response)

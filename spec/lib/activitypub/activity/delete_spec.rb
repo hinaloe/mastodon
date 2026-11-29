@@ -248,6 +248,24 @@ RSpec.describe ActivityPub::Activity::Delete do
       end
     end
 
+    context 'when the quoting post is local' do
+      let(:quoter) { Fabricate(:account) }
+      let(:quoting_status) { Fabricate(:status, account: quoter, text: 'Quoting') }
+      let(:object_json) { quote.approval_uri }
+
+      it 'revokes the quote and updates local timelines without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          expect { subject.perform }
+            .to change { quote.reload.state }.to('revoked')
+
+          expect(quote.approval_uri).to be_nil
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(quoting_status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
+    end
+
     context 'when the quote was never accepted' do
       let!(:quote) { Fabricate(:quote, approval_uri: nil, state: :pending, status: quoting_status, quoted_status: quoted_status) }
       let(:object_json) { 'https://example.com/approvals/1234' }
