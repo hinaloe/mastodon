@@ -323,6 +323,43 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
       end
     end
 
+    context 'when the inlined quoting post is being created at the same time' do
+      let(:instrument) { status_json.without('@context') }
+      let(:quote_policy) { public_policy }
+      let(:fetch_service) { instance_double(ActivityPub::FetchRemoteStatusService) }
+
+      before do
+        allow(ActivityPub::FetchRemoteStatusService).to receive(:new).and_return(fetch_service)
+      end
+
+      context 'when the post has been saved by the other process' do
+        before do
+          allow(fetch_service).to receive(:call) do
+            a_remote_quoting_post
+            raise ActiveRecord::RecordInvalid, Status.new.tap { |status| status.errors.add(:uri, :taken) }
+          end
+        end
+
+        it 'accepts the quote of the saved post' do
+          subject.perform
+
+          expect(Status.find_by(uri: 'https://example.com/unknown-status').quote.reload).to be_accepted
+          expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(sent_activity_of_type('Accept', with_inlined_instrument: true), recipient.id, sender.inbox_url)
+        end
+      end
+
+      context 'when the post is not saved yet' do
+        before do
+          allow(fetch_service).to receive(:call).and_raise(ActiveRecord::RecordNotUnique)
+        end
+
+        it 'raises so that the request is retried' do
+          expect { subject.perform }.to raise_error(Mastodon::RaceConditionError)
+          expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+        end
+      end
+    end
+
     context 'when the instrument is a post of someone else' do
       let(:quote_policy) { public_policy }
       let!(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: quoted_post, state: :pending)) }

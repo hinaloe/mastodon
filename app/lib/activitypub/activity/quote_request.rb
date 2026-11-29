@@ -41,8 +41,7 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
   def accept_quote_request!(quoted_status, status)
     # The quoting post may have arrived before the request, be inlined in it,
     # or still need to be fetched
-    status ||= import_instrument(quoted_status)
-    status ||= ActivityPub::FetchRemoteStatusService.new.call(instrument_uri, on_behalf_of: quoted_status.account, request_id: @options[:request_id])
+    status ||= fetch_instrument(quoted_status)
 
     # The request usually arrives together with the Create of the quoting
     # post, whose processing may hold the lock this fetch needs. Raise so that
@@ -72,6 +71,17 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
 
     json = Oj.dump(serialize_payload(quote, ActivityPub::AcceptQuoteRequestSerializer, activity_uri: @json['id']))
     ActivityPub::DeliveryWorker.perform_async(json, quoted_status.account_id, @account.inbox_url)
+  end
+
+  # Mastodon 5.0 inlines the quoting post in the request, which it sends
+  # along with its `Create`: when both are processed at once, saving the
+  # post a second time fails on its URI, which would otherwise drop the
+  # request silently. Look the post up again instead, the raise below
+  # retrying the request if it is still missing.
+  def fetch_instrument(quoted_status)
+    import_instrument(quoted_status) || ActivityPub::FetchRemoteStatusService.new.call(instrument_uri, on_behalf_of: quoted_status.account, request_id: @options[:request_id])
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+    status_from_uri(instrument_uri)
   end
 
   def import_instrument(quoted_status)
