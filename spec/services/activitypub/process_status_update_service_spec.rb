@@ -641,10 +641,11 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
         allow(RevokeQuoteService).to receive(:new).and_call_original
       end
 
-      it 'revokes the old quote and verifies the new one' do
+      it 'drops the old quote without broadcasting a revocation, and verifies the new one' do
         subject.call(status, json)
 
-        expect(RevokeQuoteService).to have_received(:new)
+        expect(RevokeQuoteService).to_not have_received(:new)
+        expect(Quote.exists?(quote.id)).to be false
         expect(status.reload.quote).to have_attributes(quoted_status: quoted_status, approval_uri: approval_uri, state: 'accepted')
       end
     end
