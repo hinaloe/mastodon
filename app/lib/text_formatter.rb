@@ -166,13 +166,21 @@ class TextFormatter
     preloaded_accounts.present?
   end
 
+  # Whether the HTML already has a link to exactly that URL, as
+  # `TextFormatter.shortened_link` renders it
+  def links_to?(html, url)
+    html.include?(%(href="#{h(Addressable::URI.parse(url).to_s)}"))
+  rescue Addressable::URI::InvalidURIError
+    false
+  end
+
   # Software which does not support quotes shows a link to the quoted post
   # instead, unless the text already links to it (mastodon/mastodon#35971)
   def add_quote_fallback(html)
     return html if options[:quoted_status].nil?
 
     url = ActivityPub::TagManager.instance.url_for(options[:quoted_status]) || ActivityPub::TagManager.instance.uri_for(options[:quoted_status])
-    return html if url.blank? || html.include?(url)
+    return html if url.blank? || links_to?(html, url)
 
     <<~HTML.squish
       <p class="quote-inline">RE: #{TextFormatter.shortened_link(url)}</p>#{html}

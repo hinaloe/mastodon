@@ -177,19 +177,22 @@ RSpec.describe ActivityPub::Activity::Reject, 'of a QuoteRequest' do
 
   before do
     allow(DistributionWorker).to receive(:perform_async)
+    allow(ActivityPub::StatusUpdateDistributionWorker).to receive(:perform_async)
   end
 
   it 'marks the quote as rejected' do
     expect { subject.perform }.to change { quote.reload.state }.from('pending').to('rejected')
     expect(DistributionWorker).to have_received(:perform_async).with(status.id, { 'update' => true, 'skip_notifications' => true })
+    expect(ActivityPub::StatusUpdateDistributionWorker).to_not have_received(:perform_async)
   end
 
   context 'when the quote had been accepted' do
     before { quote.update!(state: :accepted, approval_uri: 'https://example.com/approvals/1') }
 
-    it 'marks the quote as revoked' do
+    it 'marks the quote as revoked and tells remote servers it lost its authorization' do
       expect { subject.perform }.to change { quote.reload.state }.from('accepted').to('revoked')
       expect(quote.reload.approval_uri).to be_nil
+      expect(ActivityPub::StatusUpdateDistributionWorker).to have_received(:perform_async).with(status.id, { 'updated_at' => be_a(String) })
     end
   end
 

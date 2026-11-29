@@ -21,7 +21,7 @@ class Api::V1::Statuses::InteractionPoliciesController < Api::BaseController
   private
 
   def set_status
-    @status = Status.where(account: current_account).find(params[:status_id])
+    @status = Status.where(account: current_account, reblog_of_id: nil).find(params[:status_id])
   end
 
   def quote_approval_policy

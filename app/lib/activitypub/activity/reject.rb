@@ -36,10 +36,13 @@ class ActivityPub::Activity::Reject < ActivityPub::Activity
     status = quote.status
     return if status.nil? || !status.local? || !(quote.pending? || quote.accepted?)
 
+    was_accepted = quote.accepted?
     quote.reject!
 
-    # Unlike upstream, update local timelines as when a quote is revoked
+    # Unlike upstream, update local timelines as when a quote is revoked, and
+    # remote ones when the quote loses its authorization
     DistributionWorker.perform_async(status.id, { 'update' => true, 'skip_notifications' => true })
+    ActivityPub::StatusUpdateDistributionWorker.perform_async(status.id, { 'updated_at' => Time.now.utc.iso8601 }) if was_accepted
   end
 
   def relay

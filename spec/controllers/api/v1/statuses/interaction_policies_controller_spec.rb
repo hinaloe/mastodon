@@ -49,6 +49,15 @@ RSpec.describe Api::V1::Statuses::InteractionPoliciesController do
       expect(other_status.reload.quote_approval_policy).to eq 0
     end
 
+    it 'does not change the policy of boosts' do
+      reblog = Fabricate(:status, account: user.account, reblog: Fabricate(:status))
+
+      put :update, params: { status_id: reblog.id, quote_approval_policy: 'public' }
+
+      expect(response).to have_http_status(404)
+      expect(reblog.reload.quote_approval_policy).to eq 0
+    end
+
     it 'keeps followers-only posts unquotable by others' do
       private_status = Fabricate(:status, account: user.account, visibility: :private)
 

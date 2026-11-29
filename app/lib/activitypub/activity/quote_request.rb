@@ -6,6 +6,10 @@
 class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
   include Payloadable
 
+  # How long requests about a quoting post whose quote is not linked yet are
+  # retried, as the quote may still be being processed
+  RECENT_INSTRUMENT_DELAY = 10.minutes
+
   def perform
     return if non_matching_uri_hosts?(@account.uri, @json['id']) || instrument_uri.blank?
 
@@ -113,8 +117,11 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
   # post. Raise so that the request is retried once it is, instead of
   # dropping it and leaving the quote pending on the other server. Quotes of
   # other posts, or posts of others, are still ignored.
+  #
+  # Only recent posts are waited for, so that bogus requests about older
+  # posts are ignored instead of being retried until they give up.
   def ensure_quote_linked!(status)
-    return if status.nil? || status.account_id != @account.id
+    return if status.nil? || status.account_id != @account.id || status.created_at < RECENT_INSTRUMENT_DELAY.ago
     return if status.quote.present? && (status.quote.quoted_status_id.present? || status.quote.deleted?)
 
     raise Mastodon::RaceConditionError, "Quote of #{instrument_uri} is not linked to the quoted post yet"

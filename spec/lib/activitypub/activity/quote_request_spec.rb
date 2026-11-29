@@ -291,6 +291,17 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
       end
     end
 
+    context 'when an older quoting post of the requester has no linked quote' do
+      let(:quote_policy) { public_policy }
+
+      before { Fabricate(:status, account: sender, uri: 'https://example.com/unknown-status', created_at: 1.hour.ago, quote: Quote.new(quoted_status: nil, state: :pending)) }
+
+      it 'ignores the request instead of retrying it' do
+        expect { subject.perform }.to_not raise_error
+        expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+      end
+    end
+
     context 'when the quoting post arrived but its quote is not created yet' do
       let(:quote_policy) { public_policy }
 
