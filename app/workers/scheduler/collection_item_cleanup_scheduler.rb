@@ -9,7 +9,7 @@ class Scheduler::CollectionItemCleanupScheduler
 
   RETENTION_PERIOD = 24.hours
 
-  sidekiq_options retry: 0
+  sidekiq_options retry: 0, lock: :until_executed, lock_ttl: 1.day.to_i
 
   def perform
     CollectionItem

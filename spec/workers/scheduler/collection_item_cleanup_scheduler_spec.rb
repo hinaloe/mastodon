@@ -10,6 +10,10 @@ RSpec.describe Scheduler::CollectionItemCleanupScheduler do
   let!(:old_rejected_item) { Fabricate(:unverified_remote_collection_item, state: :rejected, updated_at: 2.days.ago) }
   let!(:recent_revoked_item) { Fabricate(:collection_item, state: :revoked, updated_at: 1.hour.ago) }
 
+  it 'runs one job at a time' do
+    expect(described_class.sidekiq_options).to include('lock' => :until_executed)
+  end
+
   it 'removes old rejected items, but keeps revoked ones' do
     subject.perform
 
