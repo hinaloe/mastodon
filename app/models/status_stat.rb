@@ -15,6 +15,9 @@
 class StatusStat < ApplicationRecord
   belongs_to :status, inverse_of: :status_stat
 
+  MAX_UNTRUSTED_COUNT = 100_000_000
+
+  before_validation :clamp_untrusted_counts
   after_commit :reset_parent_cache
 
   def replies_count
@@ -30,6 +33,11 @@ class StatusStat < ApplicationRecord
   end
 
   private
+
+  def clamp_untrusted_counts
+    self.untrusted_favourites_count = untrusted_favourites_count.to_i.clamp(0, MAX_UNTRUSTED_COUNT) if untrusted_favourites_count.present?
+    self.untrusted_reblogs_count = untrusted_reblogs_count.to_i.clamp(0, MAX_UNTRUSTED_COUNT) if untrusted_reblogs_count.present?
+  end
 
   def reset_parent_cache
     Rails.cache.delete("statuses/#{status_id}")

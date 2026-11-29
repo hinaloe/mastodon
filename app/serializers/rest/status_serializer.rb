@@ -29,6 +29,16 @@ class REST::StatusSerializer < ActiveModel::Serializer
   has_one :preview_card, key: :card, serializer: REST::PreviewCardSerializer
   has_one :preloadable_poll, key: :poll, serializer: REST::PollSerializer
 
+  # Prefer the counts reported by the origin server, which also count
+  # interactions from servers we do not know about
+  def reblogs_count
+    object.untrusted_reblogs_count || object.reblogs_count
+  end
+
+  def favourites_count
+    object.untrusted_favourites_count || object.favourites_count
+  end
+
   def id
     object.id.to_s
   end

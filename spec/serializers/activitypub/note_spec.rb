@@ -22,6 +22,11 @@ describe ActivityPub::NoteSerializer do
     expect(subject['type']).to eql('Note')
   end
 
+  it 'has likes and shares collections with their sizes' do
+    expect(subject['likes']).to include('type' => 'Collection', 'totalItems' => 0)
+    expect(subject['shares']).to include('type' => 'Collection', 'totalItems' => 0)
+  end
+
   it 'has a replies collection' do
     expect(subject['replies']['type']).to eql('Collection')
   end
