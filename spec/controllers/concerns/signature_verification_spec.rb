@@ -63,6 +63,7 @@ describe ApplicationController, type: :controller do
 
         it 'returns nil when path does not match' do
           request.path = '/alternative-path'
+          request.set_header('ORIGINAL_FULLPATH', '/alternative-path')
           expect(controller.signed_request_account).to be_nil
         end
 
@@ -179,6 +180,7 @@ describe ApplicationController, type: :controller do
 
         it 'returns nil when path does not match' do
           request.path = '/alternative-path'
+          request.set_header('ORIGINAL_FULLPATH', '/alternative-path')
           expect(controller.signed_request_account).to be_nil
         end
 
