@@ -26,6 +26,10 @@ describe Sanitize::Config do
       expect(Sanitize.fragment('<p>Check out:</p><ul><li><a href="https://joinmastodon.org" rel="nofollow noopener noreferrer" target="_blank">joinmastodon.org</a></li><li>Bar</li></ul>', subject)).to eq '<p>Check out:</p><ul><li><a href="https://joinmastodon.org" rel="nofollow noopener noreferrer" target="_blank">joinmastodon.org</a></li><li>Bar</li></ul>'
     end
 
+    it 'keeps the class of the fallback paragraph of quote posts' do
+      expect(Sanitize.fragment('<p class="quote-inline">RE: <a href="https://example.org/@bob/1">example.org/@bob/1</a></p><p class="foo">x</p>', subject)).to eq '<p class="quote-inline">RE: <a href="https://example.org/@bob/1" rel="nofollow noopener noreferrer" target="_blank">example.org/@bob/1</a></p><p class="">x</p>'
+    end
+
     it 'removes attributes other than the allowed ones' do
       expect(Sanitize.fragment('<pre style="color: red" onclick="alert(1)">x</pre><code class="foo">y</code>', subject)).to eq '<pre>x</pre><code>y</code>'
     end
