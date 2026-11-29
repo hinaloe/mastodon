@@ -1271,7 +1271,7 @@ RSpec.describe ActivityPub::Activity::Create do
       end
 
       before do
-        stub_request(:get, unknown_post_uri).to_raise(HTTP::ConnectionError)
+        stub_request(:get, unknown_post_uri).to_return(status: 503)
       end
 
       it 'creates and distributes the status and schedules the fetch for later' do

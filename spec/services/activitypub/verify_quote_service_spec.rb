@@ -358,6 +358,38 @@ RSpec.describe ActivityPub::VerifyQuoteService, type: :service do
         end
       end
 
+      context 'when the server of the quoted post answers with a server error' do
+        let(:quoted_status) { nil }
+
+        before do
+          stub_request(:get, 'https://b.example.com/unknown-quoted')
+            .to_return(status: 503)
+        end
+
+        it 'raises the error so that it can be retried' do
+          expect { subject.call(quote, approval_uri_arg, fetchable_quoted_uri: 'https://b.example.com/unknown-quoted') }
+            .to raise_error(Mastodon::UnexpectedResponseError)
+
+          expect(quote.reload.state).to eq 'pending'
+        end
+      end
+
+      context 'when the quoted post is served through a redirect' do
+        let(:quoted_status) { nil }
+
+        before do
+          stub_request(:get, 'https://b.example.com/unknown-quoted')
+            .to_return(status: 301, headers: { 'Location': 'https://b.example.com/elsewhere' })
+        end
+
+        it 'does not retry' do
+          expect { subject.call(quote, approval_uri_arg, fetchable_quoted_uri: 'https://b.example.com/unknown-quoted') }
+            .to_not raise_error
+
+          expect(quote.reload).to have_attributes(state: 'pending', quoted_status: nil)
+        end
+      end
+
       context 'when the account is mentioned by the quoted post' do
         before do
           quoted_status.mentions << Mention.new(account: account)

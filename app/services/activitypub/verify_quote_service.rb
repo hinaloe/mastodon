@@ -98,9 +98,13 @@ class ActivityPub::VerifyQuoteService < BaseService
     fetch_resource_without_id_validation(uri, @quote.account.followers.local.first, true, allow_redirects: false)
   rescue Mastodon::UnexpectedResponseError => e
     # Redirects are never followed, so retrying would not help
-    raise unless e.response.respond_to?(:code) && (300...400).cover?(e.response.code)
+    raise unless redirect_response?(e.response)
 
     nil
+  end
+
+  def redirect_response?(response)
+    response.respond_to?(:code) && (300...400).cover?(response.code)
   end
 
   def matching_type?
@@ -117,13 +121,20 @@ class ActivityPub::VerifyQuoteService < BaseService
     status = ActivityPub::TagManager.instance.uri_to_resource(uri, Status)
     raise Mastodon::RecursionLimitExceededError if @depth > MAX_SYNCHRONOUS_DEPTH && status.nil?
 
-    status ||= ActivityPub::FetchRemoteStatusService.new.call(uri, on_behalf_of: @quote.account.followers.local.first, request_id: @request_id, depth: @depth + 1)
+    status ||= ActivityPub::FetchRemoteStatusService.new.call(uri, on_behalf_of: @quote.account.followers.local.first, request_id: @request_id, depth: @depth + 1, raise_on_temporary_error: true)
 
     return if status.nil? || status.reblog?
 
     # Do not keep an invalid quoted post (e.g. a private post of someone
     # else) around in memory
     @quote.reload unless @quote.update(quoted_status: status)
+  rescue Mastodon::UnexpectedResponseError => e
+    # Redirects are never followed for posts, so retrying would not help
+    if redirect_response?(e.response)
+      Rails.logger.debug { "Error fetching quoted post #{uri}: #{e}" }
+    else
+      @fetching_error = e
+    end
   rescue *TEMPORARY_ERRORS => e
     @fetching_error = e
   rescue *PERMANENT_ERRORS => e
