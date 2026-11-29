@@ -29,7 +29,7 @@ feature 'Log in' do
     fill_in 'user_password', with: 'invalid_password'
     click_on I18n.t('auth.login')
 
-    is_expected.to have_css('.flash-message', text: failure_message('invalid'))
+    is_expected.to have_css('.flash-message', text: failure_message_invalid)
   end
 
   context do
@@ -44,8 +44,9 @@ feature 'Log in' do
     end
   end
 
-  def failure_message(message)
+  # Devise 5 downcases the authentication keys in this message
+  def failure_message_invalid
     keys = User.authentication_keys.map { |key| User.human_attribute_name(key) }
-    I18n.t("devise.failure.#{message}", authentication_keys: keys.join('support.array.words_connector'))
+    /#{Regexp.escape(I18n.t('devise.failure.invalid', authentication_keys: keys.join('support.array.words_connector')))}/i
   end
 end

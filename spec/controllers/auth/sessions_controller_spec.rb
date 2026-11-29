@@ -72,7 +72,7 @@ RSpec.describe Auth::SessionsController, type: :controller do
         end
 
         it 'shows a login error' do
-          expect(flash[:alert]).to match I18n.t('devise.failure.invalid', authentication_keys: I18n.t('activerecord.attributes.user.email'))
+          expect(flash[:alert]).to match failure_message_invalid_email
         end
 
         it "doesn't log the user in" do
@@ -139,7 +139,7 @@ RSpec.describe Auth::SessionsController, type: :controller do
         end
 
         it 'shows a login error' do
-          expect(flash[:alert]).to match I18n.t('devise.failure.invalid', authentication_keys: I18n.t('activerecord.attributes.user.email'))
+          expect(flash[:alert]).to match failure_message_invalid_email
         end
 
         it "doesn't log the user in" do
@@ -411,5 +411,10 @@ RSpec.describe Auth::SessionsController, type: :controller do
         expect(response).to have_http_status :ok
       end
     end
+  end
+
+  # Devise 5 downcases the authentication keys in this message
+  def failure_message_invalid_email
+    /#{Regexp.escape(I18n.t('devise.failure.invalid', authentication_keys: I18n.t('activerecord.attributes.user.email')))}/i
   end
 end

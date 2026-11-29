@@ -32,7 +32,7 @@ gem 'bootsnap', '~> 1.11.1', require: false
 gem 'browser'
 gem 'charlock_holmes', '~> 0.7.7'
 gem 'chewy', '~> 7.2'
-gem 'devise', '~> 4.8'
+gem 'devise', '~> 5.0', '>= 5.0.4'
 gem 'devise-two-factor', '~> 6.2'
 
 group :pam_authentication, optional: true do
