@@ -66,15 +66,19 @@ class Api::V1::StatusesController < Api::BaseController
     @status = Status.where(account: current_account).find(params[:id])
     authorize @status, :update?
 
-    UpdateStatusService.new.call(
-      @status,
-      current_account.id,
+    update_options = {
       text: status_params[:status],
       media_ids: status_params[:media_ids],
       sensitive: status_params[:sensitive],
       spoiler_text: status_params[:spoiler_text],
-      poll: status_params[:poll]
-    )
+      poll: status_params[:poll],
+    }
+
+    # As upstream, the policy is only changed when given, and the quote
+    # itself cannot be changed
+    update_options[:quote_approval_policy] = quote_approval_policy if status_params[:quote_approval_policy].present?
+
+    UpdateStatusService.new.call(@status, current_account.id, update_options)
 
     render json: @status, serializer: REST::StatusSerializer
   end
@@ -106,6 +110,12 @@ class Api::V1::StatusesController < Api::BaseController
     authorize(@thread, :show?) if @thread.present?
   rescue ActiveRecord::RecordNotFound, Mastodon::NotPermittedError
     render json: { error: I18n.t('statuses.errors.in_reply_not_found') }, status: 404
+  end
+
+  def quote_approval_policy
+    Status.quote_approval_policy_for(status_params[:quote_approval_policy])
+  rescue ArgumentError
+    raise Mastodon::ValidationError, "Unknown quote policy: #{status_params[:quote_approval_policy]}"
   end
 
   # Quoting a boost quotes the boosted post, as upstream does

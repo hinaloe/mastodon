@@ -255,6 +255,33 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
         expect(status.reload.text).to eq 'I am updated'
       end
     end
+
+    describe 'PUT #update of the quote policy' do
+      let(:scopes) { 'write:statuses' }
+      let(:status) { Fabricate(:status, account: user.account, quote_approval_policy: 0) }
+
+      it 'updates only the quote policy when only it changes' do
+        expect { put :update, params: { id: status.id, status: status.text, quote_approval_policy: 'public' } }
+          .to change { status.reload.quote_approval_policy }.to(InteractionPolicy::POLICY_FLAGS[:public] << 16)
+
+        expect(response).to have_http_status(200)
+        expect(body_as_json[:quote_approval]).to include(automatic: ['public'])
+      end
+
+      it 'preserves the quote policy when it is omitted' do
+        expect { put :update, params: { id: status.id, status: 'I am updated' } }
+          .to_not(change { status.reload.quote_approval_policy })
+
+        expect(response).to have_http_status(200)
+      end
+
+      it 'refuses an unknown quote policy' do
+        put :update, params: { id: status.id, status: 'I am updated', quote_approval_policy: 'everyone' }
+
+        expect(response).to have_http_status(422)
+        expect(status.reload.text).to_not eq 'I am updated'
+      end
+    end
   end
 
   context 'without an oauth token' do
