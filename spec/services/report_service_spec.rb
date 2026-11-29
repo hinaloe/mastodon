@@ -56,6 +56,21 @@ RSpec.describe ReportService, type: :service do
         expect(report.forwarded).to be false
       end
 
+      context 'when the replied-to account is on the same server, which has a shared inbox' do
+        let(:remote_account) { Fabricate(:account, domain: 'example.com', protocol: :activitypub, inbox_url: 'http://example.com/inbox', shared_inbox_url: 'http://example.com/shared') }
+        let(:remote_thread_account) { Fabricate(:account, domain: 'example.com', protocol: :activitypub, inbox_url: 'http://example.com/other-inbox', shared_inbox_url: 'http://example.com/shared') }
+
+        before do
+          stub_request(:post, 'http://example.com/shared').to_return(status: 200)
+        end
+
+        it 'forwards the report only once' do
+          subject.call(source_account, remote_account, status_ids: [reported_status.id], forward: true)
+          expect(a_request(:post, 'http://example.com/inbox')).to have_been_made.once
+          expect(a_request(:post, 'http://example.com/shared')).to_not have_been_made
+        end
+      end
+
       it 'forwards only to the origin server by default' do
         subject.call(source_account, remote_account, status_ids: [reported_status.id], forward: true)
         expect(a_request(:post, 'http://foo.com/inbox')).to_not have_been_made
