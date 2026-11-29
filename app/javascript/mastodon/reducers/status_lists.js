@@ -18,6 +18,15 @@ import {
   PINNED_STATUSES_FETCH_SUCCESS,
 } from '../actions/pin_statuses';
 import {
+  QUOTES_FETCH_REQUEST,
+  QUOTES_FETCH_SUCCESS,
+  QUOTES_FETCH_FAIL,
+  QUOTES_EXPAND_REQUEST,
+  QUOTES_EXPAND_SUCCESS,
+  QUOTES_EXPAND_FAIL,
+  QUOTE_REVOKE_SUCCESS,
+} from '../actions/quotes';
+import {
   TRENDS_STATUSES_FETCH_REQUEST,
   TRENDS_STATUSES_FETCH_SUCCESS,
   TRENDS_STATUSES_FETCH_FAIL,
@@ -56,6 +65,13 @@ const initialState = ImmutableMap({
     items: ImmutableList(),
   }),
   trending: ImmutableMap({
+    next: null,
+    loaded: false,
+    items: ImmutableList(),
+  }),
+  // The quotes of the post whose id is `statusId`
+  quotes: ImmutableMap({
+    statusId: null,
     next: null,
     loaded: false,
     items: ImmutableList(),
@@ -137,6 +153,19 @@ export default function statusLists(state = initialState, action) {
     return prependOneToList(state, 'pins', action.status);
   case UNPIN_SUCCESS:
     return removeOneFromList(state, 'pins', action.status);
+  case QUOTES_FETCH_REQUEST:
+    return state.update('quotes', map => map.get('statusId') === action.statusId ? map.set('isLoading', true) : initialState.get('quotes').merge({ statusId: action.statusId, isLoading: true }));
+  case QUOTES_EXPAND_REQUEST:
+    return state.getIn(['quotes', 'statusId']) === action.statusId ? state.setIn(['quotes', 'isLoading'], true) : state;
+  case QUOTES_FETCH_FAIL:
+  case QUOTES_EXPAND_FAIL:
+    return state.getIn(['quotes', 'statusId']) === action.statusId ? state.setIn(['quotes', 'isLoading'], false) : state;
+  case QUOTES_FETCH_SUCCESS:
+    return state.getIn(['quotes', 'statusId']) === action.statusId ? normalizeList(state, 'quotes', action.statuses, action.next) : state;
+  case QUOTES_EXPAND_SUCCESS:
+    return state.getIn(['quotes', 'statusId']) === action.statusId ? appendToList(state, 'quotes', action.statuses, action.next) : state;
+  case QUOTE_REVOKE_SUCCESS:
+    return state.getIn(['quotes', 'statusId']) === action.quotedStatusId ? state.updateIn(['quotes', 'items'], list => list.filterNot(id => id === action.statusId)) : state;
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_MUTE_SUCCESS:
     return state.updateIn(['trending', 'items'], ImmutableList(), list => list.filterNot(statusId => action.statuses.getIn([statusId, 'account']) === action.relationship.id));

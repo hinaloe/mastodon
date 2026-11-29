@@ -48,6 +48,7 @@ const messages = defineMessages({
   quote_private: { id: 'status.quote_private', defaultMessage: 'Private posts cannot be quoted' },
   quote_followers_only: { id: 'status.quote_followers_only', defaultMessage: 'Only followers can quote this post' },
   quote_manual_review: { id: 'status.quote_manual_review', defaultMessage: 'Author will manually review' },
+  revoke_quote: { id: 'status.revoke_quote', defaultMessage: 'Remove my post from @{name}’s post' },
 });
 
 // The title of the quote button, which tells why a post cannot be quoted
@@ -67,8 +68,16 @@ export const quoteTitle = (intl, permission) => {
   }
 };
 
+// Whether the viewer can remove a post of someone else from their post it
+// quotes, as upstream offers
+export const canRevokeQuote = (status, quotedAccountId) => !!me &&
+  status.getIn(['quote', 'state']) === 'accepted' &&
+  quotedAccountId === me &&
+  status.getIn(['account', 'id']) !== me;
+
 const mapStateToProps = (state, { status }) => ({
   relationship: state.getIn(['relationships', status.getIn(['account', 'id'])]),
+  quotedAccountId: state.getIn(['statuses', status.getIn(['quote', 'quoted_status']), 'account']),
 });
 
 export default @connect(mapStateToProps)
@@ -82,8 +91,10 @@ class StatusActionBar extends ImmutablePureComponent {
   static propTypes = {
     status: ImmutablePropTypes.map.isRequired,
     relationship: ImmutablePropTypes.map,
+    quotedAccountId: PropTypes.string,
     onReply: PropTypes.func,
     onQuote: PropTypes.func,
+    onRevokeQuote: PropTypes.func,
     onFavourite: PropTypes.func,
     onReblog: PropTypes.func,
     onDelete: PropTypes.func,
@@ -111,6 +122,7 @@ class StatusActionBar extends ImmutablePureComponent {
   updateOnProps = [
     'status',
     'relationship',
+    'quotedAccountId',
     'withDismiss',
   ]
 
@@ -151,6 +163,10 @@ class StatusActionBar extends ImmutablePureComponent {
     if (this.props.onQuote) {
       this.props.onQuote(this.props.status, this.context.router.history);
     }
+  }
+
+  handleRevokeQuoteClick = () => {
+    this.props.onRevokeQuote(this.props.status);
   }
 
   _openInteractionDialog = type => {
@@ -257,7 +273,7 @@ class StatusActionBar extends ImmutablePureComponent {
   }
 
   render () {
-    const { status, relationship, intl, withDismiss, withCounters, scrollKey } = this.props;
+    const { status, relationship, quotedAccountId, intl, withDismiss, withCounters, scrollKey } = this.props;
 
     const anonymousAccess    = !me;
     const publicStatus       = ['public', 'unlisted'].includes(status.get('visibility'));
@@ -287,6 +303,11 @@ class StatusActionBar extends ImmutablePureComponent {
 
     if (writtenByMe || withDismiss) {
       menu.push({ text: intl.formatMessage(mutingConversation ? messages.unmuteConversation : messages.muteConversation), action: this.handleConversationMuteClick });
+      menu.push(null);
+    }
+
+    if (canRevokeQuote(status, quotedAccountId)) {
+      menu.push({ text: intl.formatMessage(messages.revoke_quote, { name: account.get('username') }), action: this.handleRevokeQuoteClick });
       menu.push(null);
     }
 

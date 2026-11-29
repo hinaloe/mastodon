@@ -26,6 +26,7 @@ import {
   directCompose,
   quoteCompose,
 } from '../../actions/compose';
+import { confirmRevokeQuote } from '../../containers/status_container';
 import {
   muteStatus,
   unmuteStatus,
@@ -239,6 +240,11 @@ class Status extends ImmutablePureComponent {
 
   handleQuoteClick = (status, router) => {
     this.props.dispatch(quoteCompose(status, router));
+  }
+
+  handleRevokeQuoteClick = (status) => {
+    const { dispatch, intl } = this.props;
+    confirmRevokeQuote(dispatch, intl, status);
   }
 
   handleModalReblog = (status, privacy) => {
@@ -576,6 +582,7 @@ class Status extends ImmutablePureComponent {
                   onFavourite={this.handleFavouriteClick}
                   onReblog={this.handleReblogClick}
                   onQuote={this.handleQuoteClick}
+                  onRevokeQuote={this.handleRevokeQuoteClick}
                   onBookmark={this.handleBookmarkClick}
                   onDelete={this.handleDeleteClick}
                   onEdit={this.handleEditClick}

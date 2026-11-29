@@ -8,6 +8,7 @@ import {
   directCompose,
   quoteCompose,
 } from '../actions/compose';
+import { revokeQuote } from '../actions/quotes';
 import {
   reblog,
   favourite,
@@ -53,7 +54,20 @@ const messages = defineMessages({
   replyConfirm: { id: 'confirmations.reply.confirm', defaultMessage: 'Reply' },
   replyMessage: { id: 'confirmations.reply.message', defaultMessage: 'Replying now will overwrite the message you are currently composing. Are you sure you want to proceed?' },
   blockDomainConfirm: { id: 'confirmations.domain_block.confirm', defaultMessage: 'Hide entire domain' },
+  revokeQuoteTitle: { id: 'confirmations.revoke_quote.title', defaultMessage: 'Remove post?' },
+  revokeQuoteMessage: { id: 'confirmations.revoke_quote.message', defaultMessage: 'This action cannot be undone.' },
+  revokeQuoteConfirm: { id: 'confirmations.revoke_quote.confirm', defaultMessage: 'Remove post' },
 });
+
+// Asks for confirmation before removing a post of someone else from one's
+// post it quotes, as upstream does
+export const confirmRevokeQuote = (dispatch, intl, status) => {
+  dispatch(openModal('CONFIRM', {
+    message: <React.Fragment><strong>{intl.formatMessage(messages.revokeQuoteTitle)}</strong> {intl.formatMessage(messages.revokeQuoteMessage)}</React.Fragment>,
+    confirm: intl.formatMessage(messages.revokeQuoteConfirm),
+    onConfirm: () => dispatch(revokeQuote(status.getIn(['quote', 'quoted_status']), status.get('id'))),
+  }));
+};
 
 const makeMapStateToProps = () => {
   const getStatus = makeGetStatus();
@@ -87,6 +101,10 @@ const mapDispatchToProps = (dispatch, { intl }) => ({
 
   onQuote (status, router) {
     dispatch(quoteCompose(status, router));
+  },
+
+  onRevokeQuote (status) {
+    confirmRevokeQuote(dispatch, intl, status);
   },
 
   onModalReblog (status, privacy) {
