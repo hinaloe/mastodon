@@ -151,4 +151,29 @@ RSpec.describe AccountPolicy do
       end
     end
   end
+
+  permissions :index_collections? do
+    it 'permits when no user is given' do
+      expect(subject).to permit(nil, john)
+    end
+
+    it 'permits unblocked users' do
+      expect(subject).to permit(john, john)
+      expect(subject).to permit(alice, john)
+    end
+
+    it 'denies blocked users' do
+      john.block!(alice)
+
+      expect(subject).to_not permit(alice, john)
+    end
+  end
+
+  permissions :index_featured_in_collections? do
+    it 'only permits the account itself' do
+      expect(subject).to permit(john, john)
+      expect(subject).to_not permit(alice, john)
+      expect(subject).to_not permit(nil, john)
+    end
+  end
 end

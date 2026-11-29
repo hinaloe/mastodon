@@ -160,6 +160,7 @@ en:
       read:accounts: see accounts information
       read:blocks: see your blocks
       read:bookmarks: see your bookmarks
+      read:collections: see collections of accounts
       read:favourites: see your favourites
       read:filters: see your filters
       read:follows: see your follows
@@ -173,6 +174,7 @@ en:
       write:accounts: modify your profile
       write:blocks: block accounts and domains
       write:bookmarks: bookmark posts
+      write:collections: manage your inclusion in collections of accounts
       write:conversations: mute and delete conversations
       write:favourites: favourite posts
       write:filters: create filters

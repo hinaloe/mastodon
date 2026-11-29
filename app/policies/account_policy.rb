@@ -78,4 +78,12 @@ class AccountPolicy < ApplicationPolicy
   def feature?
     record.featureable_by?(current_account) && !current_account.blocking?(record) && !record.blocking?(current_account)
   end
+
+  def index_collections?
+    current_account.nil? || !(record.blocking?(current_account) || record.domain_blocking?(current_account.domain))
+  end
+
+  def index_featured_in_collections?
+    current_account.present? && current_account.id == record.id
+  end
 end
