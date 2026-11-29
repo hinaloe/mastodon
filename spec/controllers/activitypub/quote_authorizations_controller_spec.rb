@@ -45,11 +45,11 @@ RSpec.describe ActivityPub::QuoteAuthorizationsController, type: :controller do
         end
       end
 
-      context 'with a signature from an unrelated server' do
+      context 'with a signature from another server, which may have followers of the quoting author' do
         let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
 
-        it 'returns http not found' do
-          expect(response).to have_http_status(404)
+        it 'returns the authorization' do
+          expect(response).to have_http_status(200)
         end
       end
 

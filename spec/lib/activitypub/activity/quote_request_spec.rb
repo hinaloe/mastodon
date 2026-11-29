@@ -181,6 +181,20 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
         expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(satisfying { |body| JSON.parse(body)['result'] == ActivityPub::TagManager.instance.approval_uri_for(quote) }, recipient.id, sender.inbox_url)
       end
 
+      context 'when the author already revoked this quote' do
+        before do
+          status = Fabricate(:status, account: sender, uri: 'https://example.com/unknown-status')
+          Fabricate(:quote, status: status, quoted_status: quoted_post, state: :revoked)
+        end
+
+        it 'keeps it revoked and sends a Reject activity' do
+          subject.perform
+
+          expect(quoted_post.quotes.find_by(status: Status.find_by(uri: 'https://example.com/unknown-status'))).to be_revoked
+          expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(sent_activity_of_type('Reject'), recipient.id, sender.inbox_url)
+        end
+      end
+
       it 'gives the quoted account access to the quoting post' do
         subject.perform
 

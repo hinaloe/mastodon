@@ -12,7 +12,10 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
     quoted_status = status_from_uri(object_uri)
     return if quoted_status.nil? || !quoted_status.account.local? || !quoted_status.distributable? || quoted_status.reblog?
 
-    if StatusPolicy.new(@account, quoted_status).quote?
+    # A quote the author revoked stays revoked, even if requested again
+    if Status.find_by(uri: instrument_uri)&.quote&.revoked?
+      reject_quote_request!(quoted_status)
+    elsif StatusPolicy.new(@account, quoted_status).quote?
       accept_quote_request!(quoted_status)
     else
       reject_quote_request!(quoted_status)

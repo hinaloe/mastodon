@@ -27,11 +27,6 @@ class ActivityPub::QuoteAuthorizationsController < ActivityPub::BaseController
     signed_request_account
   end
 
-  def requested_by_quoting_server?
-    domain = signed_request_account&.domain
-    domain.present? && domain == @quote.status.account.domain
-  end
-
   def set_quote_authorization
     @quote = Quote.accepted.where(quoted_account: @account).find(params[:id])
     return not_found unless @quote.status.present? && @quote.quoted_status.present?
@@ -40,9 +35,11 @@ class ActivityPub::QuoteAuthorizationsController < ActivityPub::BaseController
     # a followers-only post of someone else
     authorize @quote.quoted_status, :show?
 
-    # Unlike upstream, do not reveal the URI of a quoting post which is not
-    # public or unlisted to anyone else than its own server
-    not_found unless @quote.status.distributable? || requested_by_quoting_server?
+    # Unlike upstream, only reveal the URI of a quoting post which is not
+    # public or unlisted to signed requests: the servers that verify the
+    # quote, which may be any server with followers of its author, sign
+    # their fetches. Quote ids are not guessable either.
+    not_found unless @quote.status.distributable? || signed_request_account.present?
   rescue ActiveRecord::RecordNotFound, Mastodon::NotPermittedError
     not_found
   end
