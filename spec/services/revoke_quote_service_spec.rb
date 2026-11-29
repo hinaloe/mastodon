@@ -64,6 +64,27 @@ RSpec.describe RevokeQuoteService do
     end
   end
 
+  context 'when the quoting post has been soft-deleted' do
+    before { quoting_status.discard }
+
+    it 'revokes the quote without sending anything' do
+      expect { subject.call(Quote.find(quote.id)) }.to_not raise_error
+
+      expect(quote.reload).to be_revoked
+      expect(a_request(:post, %r{/inbox})).to_not have_been_made
+    end
+  end
+
+  context 'when the quoting post is followed by local accounts' do
+    before { allow(DistributionWorker).to receive(:perform_async) }
+
+    it 'updates it without notifying those who boosted it' do
+      subject.call(quote)
+
+      expect(DistributionWorker).to have_received(:perform_async).with(quoting_status.id, { 'update' => true, 'skip_notifications' => true })
+    end
+  end
+
   context 'when the quoted post has been deleted' do
     before { status.discard }
 

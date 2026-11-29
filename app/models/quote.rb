@@ -84,7 +84,8 @@ class Quote < ApplicationRecord
   end
 
   def set_accounts
-    self.account = status.account
+    # The quoting post is not loaded when it has been soft-deleted
+    self.account = status.account if status.present?
     self.quoted_account = quoted_status&.account
   end
 

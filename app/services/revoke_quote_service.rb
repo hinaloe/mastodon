@@ -20,14 +20,18 @@ class RevokeQuoteService < BaseService
     # There is nothing to update when the quoting post is being deleted
     return if @quote.status_id.nil? || @quote.status&.discarded?
 
-    DistributionWorker.perform_async(@quote.status_id, { 'update' => true })
+    # Unlike upstream, do not notify those who boosted the quoting post: its
+    # content did not change
+    DistributionWorker.perform_async(@quote.status_id, { 'update' => true, 'skip_notifications' => true })
   end
 
   def distribute_stamp_deletion!
     # It is possible the quoted status has been soft-deleted.
     # In this case, `signed_activity_json` would fail, but we can just ignore
     # that, as we have already federated deletion.
-    return if @quote.quoted_status.nil?
+    # Likewise, the quoting post is not loaded when it has been soft-deleted;
+    # its deletion has been federated, so there is nobody left to tell.
+    return if @quote.quoted_status.nil? || @quote.status.nil?
 
     ActivityPub::DeliveryWorker.push_bulk(inboxes) do |inbox_url|
       [signed_activity_json, @account.id, inbox_url]
@@ -38,9 +42,9 @@ class RevokeQuoteService < BaseService
     # Unlike upstream, do not tell the audience of the quoted post about a
     # quoting post which is neither public nor unlisted
     statuses = [@quote.status]
-    statuses << @quote.quoted_status if @quote.status.nil? || @quote.status.distributable?
+    statuses << @quote.quoted_status if @quote.status.distributable?
 
-    inboxes = statuses.compact.flat_map { |status| StatusReachFinder.new(status, unsafe: true).inboxes }
+    inboxes = statuses.flat_map { |status| StatusReachFinder.new(status, unsafe: true).inboxes }
 
     # The reach of a remote quoting post does not include its own author, and
     # its followers are generally not known here, so always tell the server of

@@ -24,7 +24,8 @@ class Api::V1::Statuses::QuotesController < Api::BaseController
     # Unlike upstream, do not expose a quoting post the author of the quoted
     # post may not see (which should not happen, as accepting a quote gives
     # them access to it); respond with an empty object instead
-    if StatusPolicy.new(current_account, @quote.status).show?
+    # The quoting post is not loaded either when it has been soft-deleted
+    if @quote.status.present? && StatusPolicy.new(current_account, @quote.status).show?
       render json: @quote.status, serializer: REST::StatusSerializer
     else
       render json: {}

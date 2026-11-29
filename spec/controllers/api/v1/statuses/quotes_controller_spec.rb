@@ -140,6 +140,18 @@ RSpec.describe Api::V1::Statuses::QuotesController, type: :controller do
       end
     end
 
+    context 'with a quoting post which has been soft-deleted' do
+      before { quote.status.discard }
+
+      it 'revokes the quote without exposing the quoting post' do
+        post :revoke, params: { status_id: status.id, id: quote.status_id }
+
+        expect(response).to have_http_status(200)
+        expect(quote.reload).to be_revoked
+        expect(body_as_json).to eq({})
+      end
+    end
+
     context 'with a post quoting another post' do
       it 'returns http not found' do
         post :revoke, params: { status_id: status.id, id: Fabricate(:quote, quoted_status: Fabricate(:status, account: user.account), state: :accepted).status.id }
