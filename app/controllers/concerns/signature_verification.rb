@@ -154,6 +154,7 @@ module SignatureVerification
   # sign the path alone. Accept both, as upstream does since 4.2.4.
   def verify_signature_with_or_without_query_string(account, signature)
     return true unless verify_signature(account, signature, build_signed_string(include_query_string: true)).nil?
+    return false if request.original_fullpath == request.path
 
     !verify_signature(account, signature, build_signed_string(include_query_string: false)).nil?
   end
