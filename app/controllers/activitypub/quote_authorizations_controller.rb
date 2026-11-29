@@ -35,12 +35,26 @@ class ActivityPub::QuoteAuthorizationsController < ActivityPub::BaseController
     # a followers-only post of someone else
     authorize @quote.quoted_status, :show?
 
+    return if @quote.status.distributable?
+
     # Unlike upstream, only reveal the URI of a quoting post which is not
-    # public or unlisted to signed requests: the servers that verify the
-    # quote, which may be any server with followers of its author, sign
-    # their fetches. Quote ids are not guessable either.
-    not_found unless @quote.status.distributable? || signed_request_account.present?
+    # public or unlisted to the servers that may have received it, which
+    # sign their fetches when verifying the quote. Ask for a signature
+    # rather than answering 404, which verifiers take as a permanent
+    # refusal of the quote, whereas they retry 401.
+    return render plain: signature_verification_failure_reason.presence || 'Request not signed', status: 401 if signed_request_account.nil?
+
+    not_found unless quoting_status_audience?(signed_request_account)
   rescue ActiveRecord::RecordNotFound, Mastodon::NotPermittedError
     not_found
+  end
+
+  # Whether the server of the given account is the one of the quoting post,
+  # or one of those which host followers of its author
+  def quoting_status_audience?(account)
+    author = @quote.status.account
+    return false if account.domain.blank?
+
+    account.domain == author.domain || author.followers.exists?(domain: account.domain)
   end
 end

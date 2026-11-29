@@ -39,17 +39,30 @@ RSpec.describe ActivityPub::QuoteAuthorizationsController, type: :controller do
     context 'when the quoting post is followers-only' do
       let(:quoting_status) { Fabricate(:status, account: quoting_account, visibility: :private, uri: 'https://example.com/statuses/1', url: 'https://example.com/@quoter/1') }
 
-      context 'without a signature' do
+      context 'without a signature, or with one which could not be verified' do
+        it 'returns http unauthorized, which verifiers retry' do
+          expect(response).to have_http_status(401)
+        end
+      end
+
+      context 'with a signature from another server without followers of the quoting author' do
+        let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
+
         it 'returns http not found' do
           expect(response).to have_http_status(404)
         end
       end
 
-      context 'with a signature from another server, which may have followers of the quoting author' do
+      context 'with a signature from another server with followers of the quoting author' do
         let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
 
-        it 'returns the authorization' do
+        before { Fabricate(:account, domain: 'other.example').follow!(quoting_account) }
+
+        it 'returns the authorization without public caching' do
           expect(response).to have_http_status(200)
+          expect(response.headers['Cache-Control'].to_s).to_not include 'public'
+          expect(response.headers['Vary']).to include 'Signature'
+          expect(body).to include(type: 'QuoteAuthorization', interactingObject: quoting_status.uri)
         end
       end
 
@@ -61,6 +74,29 @@ RSpec.describe ActivityPub::QuoteAuthorizationsController, type: :controller do
           expect(response.headers['Cache-Control'].to_s).to_not include 'public'
           expect(response.headers['Vary']).to include 'Signature'
           expect(body).to include(type: 'QuoteAuthorization', interactingObject: quoting_status.uri)
+        end
+      end
+
+      context 'when the quoting post is local' do
+        let(:quoting_account) { Fabricate(:account) }
+        let(:quoting_status) { Fabricate(:status, account: quoting_account, visibility: :private) }
+
+        context 'with a signature from a server with followers of the quoting author' do
+          let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
+
+          before { Fabricate(:account, domain: 'other.example').follow!(quoting_account) }
+
+          it 'returns the authorization' do
+            expect(response).to have_http_status(200)
+          end
+        end
+
+        context 'with a signature from a server without followers of the quoting author' do
+          let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
+
+          it 'returns http not found' do
+            expect(response).to have_http_status(404)
+          end
         end
       end
     end
