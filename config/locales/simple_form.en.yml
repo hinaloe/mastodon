@@ -43,7 +43,7 @@ en:
         header: PNG, GIF, WebP or JPG. At most %{size}. Will be downscaled to %{dimensions}px
         image_description: Describes the image for people who cannot see it, and is sent to other servers
         inbox_url: Copy the URL from the frontpage of the relay you want to use
-        indexable: Your public posts may appear in search results on Mastodon. People who have interacted with your posts may be able to search them regardless.
+        indexable: Other Mastodon servers may include your public posts in their search results. People who have interacted with your posts may be able to search them regardless.
         irreversible: Filtered posts will disappear irreversibly, even if filter is later removed
         locale: The language of the user interface, e-mails and push notifications
         locked: Manually control who can follow you by approving follow requests

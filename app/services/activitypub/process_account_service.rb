@@ -226,6 +226,7 @@ class ActivityPub::ProcessAccountService < BaseService
       url = first_of_value(value['url'])
       url = url['href'] if url.is_a?(Hash)
       description = first_lang_string(value, 'summary').presence || first_lang_string(value, 'name').presence
+      description = nil unless description.is_a?(String)
       description = description.strip[0...MediaAttachment::MAX_DESCRIPTION_HARD_LENGTH_LIMIT] if description.present?
     else
       url = value.is_a?(Hash) ? value['href'] : value
