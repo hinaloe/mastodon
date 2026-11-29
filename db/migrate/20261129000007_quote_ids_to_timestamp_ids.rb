@@ -13,8 +13,10 @@ class QuoteIdsToTimestampIds < ActiveRecord::Migration[8.1]
   end
 
   def down
-    execute('LOCK quotes')
-    execute("SELECT setval('quotes_id_seq', (SELECT MAX(id) FROM quotes))")
-    execute("ALTER TABLE quotes ALTER COLUMN id SET DEFAULT nextval('quotes_id_seq')")
+    safety_assured do
+      execute('LOCK quotes')
+      execute("SELECT setval('quotes_id_seq', (SELECT MAX(id) FROM quotes))")
+      execute("ALTER TABLE quotes ALTER COLUMN id SET DEFAULT nextval('quotes_id_seq')")
+    end
   end
 end
