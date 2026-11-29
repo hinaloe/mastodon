@@ -1173,6 +1173,39 @@ RSpec.describe ActivityPub::Activity::Create do
       end
     end
 
+    context 'with a quote claiming the authorization given to another post (GHSA-q4g8-82c5-9h33)' do
+      let(:legitimate_status) { Fabricate(:status, account: Fabricate(:account, domain: 'legit.example.com'), uri: 'https://legit.example.com/statuses/1') }
+      let!(:legitimate_quote) { Fabricate(:quote, status: legitimate_status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
+
+      before do
+        stub_request(:get, approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.merge(interactingObject: legitimate_status.uri).to_json)
+      end
+
+      it 'does not store the authorization on the claiming quote' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        expect(sender.statuses.first.quote).to have_attributes(quoted_status: quoted_status, state: 'pending', approval_uri: nil)
+        expect(legitimate_quote.reload).to have_attributes(state: 'accepted', approval_uri: approval_uri)
+      end
+
+      it 'lets the quoted account revoke the quote which was given the authorization' do
+        subject.perform
+
+        delete_json = {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'https://quoted.example.com/deletes/1',
+          type: 'Delete',
+          actor: quoted_account.uri,
+          object: approval_uri,
+        }.deep_stringify_keys
+        ActivityPub::Activity::Delete.new(delete_json, quoted_account).perform
+
+        expect(legitimate_quote.reload).to have_attributes(state: 'revoked', approval_uri: nil)
+        expect(sender.statuses.first.quote).to have_attributes(state: 'pending', approval_uri: nil)
+      end
+    end
+
     context 'with a quote of a known reblog that is otherwise valid' do
       let(:quoted_status) { Fabricate(:status, account: quoted_account, reblog: Fabricate(:status), uri: 'https://quoted.example.com/statuses/1') }
       let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
