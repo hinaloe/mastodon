@@ -192,6 +192,55 @@ describe JsonLdHelper do
         expect(compacted['to']).to eq ['https://www.w3.org/ns/activitystreams#Public']
         expect(safe_for_forwarding?(json, compacted)).to eq false
       end
+
+      it 'deems the compacting of a post from Mastodon 5.0 with an interaction policy safe' do
+        v5_json = {
+          '@context' => [
+            'https://www.w3.org/ns/activitystreams',
+            {
+              'gts' => 'https://gotosocial.org/ns#',
+              'interactionPolicy' => { '@id' => 'gts:interactionPolicy', '@type' => '@id' },
+              'canQuote' => { '@id' => 'gts:canQuote', '@type' => '@id' },
+              'automaticApproval' => { '@id' => 'gts:automaticApproval', '@type' => '@id' },
+              'manualApproval' => { '@id' => 'gts:manualApproval', '@type' => '@id' },
+              'quote' => { '@id' => 'https://w3id.org/fep/044f#quote', '@type' => '@id' },
+              'quoteUri' => 'http://fedibird.com/ns#quoteUri',
+              '_misskey_quote' => 'https://misskey-hub.net/ns#_misskey_quote',
+              'quoteAuthorization' => { '@id' => 'https://w3id.org/fep/044f#quoteAuthorization', '@type' => '@id' },
+            },
+          ],
+          'id' => 'https://example.com/activity',
+          'type' => 'Create',
+          'actor' => 'https://example.com/actor',
+          'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+          'object' => {
+            'id' => 'https://example.com/note',
+            'type' => 'Note',
+            'attributedTo' => 'https://example.com/actor',
+            'content' => 'Hello',
+            'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+            'quote' => 'https://example.org/quoted',
+            'quoteUri' => 'https://example.org/quoted',
+            '_misskey_quote' => 'https://example.org/quoted',
+            'quoteAuthorization' => 'https://example.org/stamp',
+            'interactionPolicy' => {
+              'canQuote' => {
+                'automaticApproval' => ['https://www.w3.org/ns/activitystreams#Public'],
+              },
+            },
+          },
+          'signature' => {
+            'type' => 'RsaSignature2017',
+            'created' => '2022-02-02T12:00:00Z',
+            'creator' => 'https://example.com/actor#main-key',
+            'signatureValue' => 'some-sig',
+          },
+        }
+
+        compacted = compact(v5_json)
+        patch_for_forwarding!(v5_json, compacted)
+        expect(safe_for_forwarding?(v5_json, compacted)).to eq true
+      end
     end
   end
 end
