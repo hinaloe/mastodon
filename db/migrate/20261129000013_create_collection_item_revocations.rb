@@ -14,15 +14,19 @@ class CreateCollectionItemRevocations < ActiveRecord::Migration[8.1]
 
     add_index :collection_item_revocations, [:account_id, :collection_uri], unique: true, name: 'index_collection_item_revocations_on_account_and_uri'
 
-    execute <<~SQL.squish
-      INSERT INTO collection_item_revocations (account_id, collection_uri, created_at, updated_at)
-      SELECT collection_items.account_id, collections.uri, collection_items.updated_at, collection_items.updated_at
-      FROM collection_items
-      INNER JOIN collections ON collections.id = collection_items.collection_id
-      INNER JOIN accounts ON accounts.id = collection_items.account_id
-      WHERE collection_items.state = 3 AND accounts.domain IS NULL AND collections.uri IS NOT NULL
-      ON CONFLICT DO NOTHING
-    SQL
+    # Copy the revocations recorded so far; this only reads the new and
+    # small collection tables
+    safety_assured do
+      execute <<~SQL.squish
+        INSERT INTO collection_item_revocations (account_id, collection_uri, created_at, updated_at)
+        SELECT collection_items.account_id, collections.uri, collection_items.updated_at, collection_items.updated_at
+        FROM collection_items
+        INNER JOIN collections ON collections.id = collection_items.collection_id
+        INNER JOIN accounts ON accounts.id = collection_items.account_id
+        WHERE collection_items.state = 3 AND accounts.domain IS NULL AND collections.uri IS NOT NULL
+        ON CONFLICT DO NOTHING
+      SQL
+    end
   end
 
   def down

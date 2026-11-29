@@ -14,12 +14,14 @@ class CollectionIdsToTimestampIds < ActiveRecord::Migration[8.1]
   end
 
   def down
-    execute('LOCK collections')
-    execute("SELECT setval('collections_id_seq', (SELECT MAX(id) FROM collections))")
-    execute("ALTER TABLE collections ALTER COLUMN id SET DEFAULT nextval('collections_id_seq')")
+    safety_assured do
+      execute('LOCK collections')
+      execute("SELECT setval('collections_id_seq', (SELECT MAX(id) FROM collections))")
+      execute("ALTER TABLE collections ALTER COLUMN id SET DEFAULT nextval('collections_id_seq')")
 
-    execute('LOCK collection_items')
-    execute("SELECT setval('collection_items_id_seq', (SELECT MAX(id) FROM collection_items))")
-    execute("ALTER TABLE collection_items ALTER COLUMN id SET DEFAULT nextval('collection_items_id_seq')")
+      execute('LOCK collection_items')
+      execute("SELECT setval('collection_items_id_seq', (SELECT MAX(id) FROM collection_items))")
+      execute("ALTER TABLE collection_items ALTER COLUMN id SET DEFAULT nextval('collection_items_id_seq')")
+    end
   end
 end
