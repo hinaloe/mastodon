@@ -61,6 +61,20 @@ class Quote < ApplicationRecord
     accepted? || !legacy?
   end
 
+  # Gives the quoted account access to a quoting post they could not see
+  # otherwise, such as a followers-only one, once they approved the quote
+  def ensure_quoted_access
+    status.mentions.create!(account: quoted_account, silent: true)
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+    nil
+  end
+
+  # Activities about quotes, such as the deletion of a `QuoteAuthorization`,
+  # are always signed
+  def sign?
+    true
+  end
+
   private
 
   def reset_parent_cache!
