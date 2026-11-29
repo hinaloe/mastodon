@@ -18,6 +18,9 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @account                   = status.account
     @media_attachments_changed = false
     @poll_changed              = false
+    @quote_changed             = false
+    @quote                     = nil
+    @quote_approval_uri        = nil
     @request_id                = request_id
 
     return @status if !expected_type? || already_updated_more_recently?
@@ -42,12 +45,14 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
         record_previous_edit!
         update_media_attachments!
         update_poll!
+        update_quote!
         update_immediate_attributes!
         update_metadata!
         update_counts!
         create_edits!
       end
 
+      fetch_and_verify_quote!(@quote, @quote_approval_uri, @status_parser.quote_uri) if @quote.present?
       queue_poll_notifications!
 
       next unless significant_changes?
@@ -63,8 +68,11 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     with_lock("create:#{@uri}") do
       update_poll!(allow_significant_changes: false)
       queue_poll_notifications!
+      update_quote_approval!
       update_counts!
     end
+
+    broadcast_updates! if @status.quote&.state_previously_changed?
   end
 
   def update_media_attachments!
@@ -157,7 +165,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @status.sensitive    = @account.sensitized? || @status_parser.sensitive || false
     @status.language     = @status_parser.language
 
-    @significant_changes = text_significantly_changed? || @status.spoiler_text_changed? || @media_attachments_changed || @poll_changed
+    @significant_changes = text_significantly_changed? || @status.spoiler_text_changed? || @media_attachments_changed || @poll_changed || @quote_changed
 
     @status.edited_at = @status_parser.edited_at if significant_changes?
 
@@ -251,6 +259,69 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
         Rails.logger.warn "Error storing emoji: #{e}"
       end
     end
+  end
+
+  # This method is only concerned with approval and skips other meaningful
+  # changes, as it is used instead of `update_quote!` in implicit updates
+  def update_quote_approval!
+    quote_uri = @status_parser.quote_uri
+    return unless quote_uri.present? && @status.quote.present?
+
+    quote = @status.quote
+    return if quote.deleted?
+    return if quote.quoted_status.present? && (ActivityPub::TagManager.instance.uri_for(quote.quoted_status) != quote_uri || quote.quoted_status.local?)
+
+    approval_uri = @status_parser.quote_approval_uri
+    approval_uri = nil if unsupported_uri_scheme?(approval_uri) || TagManager.instance.local_url?(approval_uri)
+
+    quote.update(approval_uri: nil, state: :pending, legacy: @status_parser.legacy_quote?) if quote.approval_uri.present? && quote.approval_uri != @status_parser.quote_approval_uri
+
+    fetch_and_verify_quote!(quote, approval_uri, quote_uri)
+  end
+
+  def update_quote!
+    quote_uri = @status_parser.quote_uri
+
+    if @status_parser.quote?
+      approval_uri = @status_parser.quote_approval_uri
+      approval_uri = nil if unsupported_uri_scheme?(approval_uri) || TagManager.instance.local_url?(approval_uri)
+
+      if @status.quote.present?
+        # If the quoted post has changed, discard the old object and create a new one
+        if @status.quote.quoted_status.present? && ActivityPub::TagManager.instance.uri_for(@status.quote.quoted_status) != quote_uri
+          @status.quote.destroy
+          @status.association(:quote).reset
+          quote = Quote.create(status: @status, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)
+          @quote_changed = true
+        else
+          quote = @status.quote
+          quote.update(approval_uri: nil, state: :pending, legacy: @status_parser.legacy_quote?) if quote.approval_uri.present? && quote.approval_uri != approval_uri
+          quote.update(state: :deleted) if @status_parser.deleted_quote? && !quote.deleted?
+        end
+      else
+        quote = Quote.create(status: @status, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)
+        @quote_changed = true
+      end
+
+      # There is nothing to verify about a quote of a deleted post
+      @quote = quote unless quote.deleted?
+      @quote_approval_uri = approval_uri
+
+      quote.save
+    elsif @status.quote.present?
+      @quote = nil
+      @status.quote.destroy!
+      @status.association(:quote).reset
+      @quote_changed = true
+    end
+  end
+
+  def fetch_and_verify_quote!(quote, approval_uri, quote_uri)
+    ActivityPub::VerifyQuoteService.new.call(quote, approval_uri, fetchable_quoted_uri: quote_uri, request_id: @request_id)
+  rescue *ActivityPub::VerifyQuoteService::TEMPORARY_ERRORS
+    ActivityPub::RefetchAndVerifyQuoteWorker.perform_in(rand(30..600).seconds, quote.id, quote_uri, { 'request_id' => @request_id, 'approval_uri' => approval_uri })
+  rescue *ActivityPub::VerifyQuoteService::PERMANENT_ERRORS => e
+    Rails.logger.debug { "Error verifying quote of #{@status.uri}: #{e}" }
   end
 
   def expected_type?

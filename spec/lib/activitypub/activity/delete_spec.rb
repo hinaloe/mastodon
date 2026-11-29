@@ -69,4 +69,76 @@ RSpec.describe ActivityPub::Activity::Delete do
       end
     end
   end
+
+  context 'when the deleted object is a quote authorization' do
+    subject { described_class.new(json, sender) }
+
+    let(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/bob') }
+    let(:quoter) { Fabricate(:account, domain: 'b.example.com') }
+    let(:quoting_status) { Fabricate(:status, account: quoter) }
+    let(:quoted_status) { Fabricate(:status, account: sender, uri: 'https://example.com/statuses/1234') }
+    let!(:quote) { Fabricate(:quote, approval_uri: 'https://example.com/approvals/1234', state: :accepted, status: quoting_status, quoted_status: quoted_status) }
+
+    let(:json) do
+      {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'foo',
+        type: 'Delete',
+        actor: ActivityPub::TagManager.instance.uri_for(sender),
+        object: object_json,
+        signature: 'foo',
+      }.deep_stringify_keys
+    end
+
+    context 'when referenced by URI' do
+      let(:object_json) { quote.approval_uri }
+
+      it 'revokes the quote' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+
+        expect(quote.reload.approval_uri).to be_nil
+        expect(quoting_status.reload).to_not be_nil
+      end
+    end
+
+    context 'when inlined' do
+      let(:object_json) do
+        {
+          type: 'QuoteAuthorization',
+          id: quote.approval_uri,
+          attributedTo: ActivityPub::TagManager.instance.uri_for(sender),
+          interactingObject: ActivityPub::TagManager.instance.uri_for(quoting_status),
+          interactionTarget: ActivityPub::TagManager.instance.uri_for(quoted_status),
+        }
+      end
+
+      it 'revokes the quote' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+      end
+    end
+
+    context 'when sent by someone else than the quoted account' do
+      subject { described_class.new(json, other) }
+
+      let(:other) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/mallory') }
+      let(:object_json) { quote.approval_uri }
+
+      it 'does not revoke the quote' do
+        expect { subject.perform }
+          .to_not(change { quote.reload.state })
+      end
+    end
+
+    context 'when the quote was never accepted' do
+      let!(:quote) { Fabricate(:quote, approval_uri: nil, state: :pending, status: quoting_status, quoted_status: quoted_status) }
+      let(:object_json) { 'https://example.com/approvals/1234' }
+
+      it 'does not change the quote' do
+        expect { subject.perform }
+          .to_not(change { quote.reload.state })
+      end
+    end
+  end
 end

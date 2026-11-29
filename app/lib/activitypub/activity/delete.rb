@@ -32,18 +32,46 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
         Tombstone.find_or_create_by(uri: object_uri, account: @account)
       end
 
-      @status   = Status.find_by(uri: object_uri, account: @account)
-      @status ||= Status.find_by(uri: @object['atomUri'], account: @account) if @object.is_a?(Hash) && @object['atomUri'].present?
-
-      return if @status.nil?
-
-      forwarder.forward! if forwarder.forwardable?
-      delete_now!
+      case object_type
+      when 'QuoteAuthorization'
+        revoke_quote
+      when 'Note', 'Question'
+        delete_status
+      else
+        delete_status || revoke_quote
+      end
     end
   end
 
-  def forwarder
-    @forwarder ||= ActivityPub::Forwarder.new(@account, @json, @status)
+  def object_type
+    @object['type'] if @object.is_a?(Hash)
+  end
+
+  def delete_status
+    @status   = Status.find_by(uri: object_uri, account: @account)
+    @status ||= Status.find_by(uri: @object['atomUri'], account: @account) if @object.is_a?(Hash) && @object['atomUri'].present?
+
+    return if @status.nil?
+
+    forwarder = ActivityPub::Forwarder.new(@account, @json, @status)
+    forwarder.forward! if forwarder.forwardable?
+    delete_now!
+
+    true
+  end
+
+  # Deleting a `QuoteAuthorization` revokes the approval of a quote. Only the
+  # quoted account can do so, which the lookup ensures.
+  def revoke_quote
+    @quote = Quote.find_by(approval_uri: object_uri, quoted_account: @account, state: [:pending, :accepted])
+    return if @quote.nil?
+
+    forwarder = ActivityPub::Forwarder.new(@account, @json, @quote.status)
+    forwarder.forward! if forwarder.forwardable?
+
+    @quote.reject!
+
+    DistributionWorker.perform_async(@quote.status_id, { 'update' => true })
   end
 
   def delete_now!
