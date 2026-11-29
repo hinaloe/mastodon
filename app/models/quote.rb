@@ -33,6 +33,8 @@ class Quote < ApplicationRecord
   belongs_to :account
   belongs_to :quoted_account, class_name: 'Account', optional: true
 
+  has_one :notification, as: :activity, dependent: :destroy
+
   before_validation :set_accounts
   before_validation :set_activity_uri, on: :create, if: :requested_from_remote?
   validates :activity_uri, presence: true, if: :requested_from_remote?

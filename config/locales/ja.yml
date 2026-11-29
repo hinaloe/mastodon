@@ -1230,6 +1230,12 @@ ja:
       title: 新たな返信
     poll:
       subject: "%{name} さんの投票が終了しました"
+    quote:
+      body: "%{name}さんに引用された、あなたの投稿があります:"
+      subject: "%{name}さんに引用されました"
+      title: 新たな引用
+    quoted_update:
+      subject: "あなたが引用した投稿を%{name}さんが編集しました"
     reblog:
       body: "%{name}さんにブーストされた、あなたの投稿があります:"
       subject: "%{name}さんにブーストされました"

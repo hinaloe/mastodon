@@ -256,6 +256,21 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
       end
     end
 
+    context 'when the quote is accepted, for a recipient with a user' do
+      let(:recipient) { Fabricate(:user).account }
+      let(:quote_policy) { public_policy }
+      let!(:status) { a_remote_quoting_post }
+
+      it 'notifies the recipient once' do
+        subject.perform
+        subject.perform
+
+        notifications = Notification.where(account: recipient, type: 'quote')
+        expect(notifications.count).to eq 1
+        expect(notifications.first).to have_attributes(activity: status.quote, from_account_id: sender.id)
+      end
+    end
+
     context 'when the instrument is a post of someone else' do
       let(:quote_policy) { public_policy }
       let!(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: quoted_post, state: :pending)) }

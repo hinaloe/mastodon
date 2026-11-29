@@ -59,6 +59,9 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
 
       # Ensure local followers get to see the post updated with approval
       DistributionWorker.perform_async(status.id, { 'update' => true, 'skip_notifications' => true })
+
+      # Ensure the user is notified, once
+      LocalNotificationWorker.perform_async(quoted_status.account_id, quote.id, 'Quote', 'quote')
     end
 
     json = Oj.dump(serialize_payload(quote, ActivityPub::AcceptQuoteRequestSerializer, activity_uri: @json['id']))

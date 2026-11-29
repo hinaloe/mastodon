@@ -69,6 +69,23 @@ RSpec.describe NotificationMailer, type: :mailer do
     end
   end
 
+  describe "quote" do
+    let(:quote) { Fabricate(:quote, status: foreign_status, quoted_status: own_status, state: :accepted) }
+    let(:mail) { NotificationMailer.quote(own_status.account, Notification.create!(account: receiver.account, activity: quote, type: :quote)) }
+
+    include_examples 'localized subject', 'notification_mailer.quote.subject', name: 'bob'
+
+    it "renders the headers" do
+      expect(mail.subject).to eq("bob quoted your post")
+      expect(mail.to).to eq([receiver.email])
+    end
+
+    it "renders the body" do
+      expect(mail.body.encoded).to match("Your post was quoted by bob")
+      expect(mail.body.encoded).to include 'The body of the foreign status'
+    end
+  end
+
   describe "reblog" do
     let(:reblog) { Status.create!(account: sender, reblog: own_status) }
     let(:mail) { NotificationMailer.reblog(own_status.account, Notification.create!(account: receiver.account, activity: reblog)) }

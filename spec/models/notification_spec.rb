@@ -32,6 +32,29 @@ RSpec.describe Notification, type: :model do
         expect(notification.target_status).to eq status
       end
     end
+
+    context 'activity is quote' do
+      let(:quoting_status) { Fabricate(:status, text: 'Quoting') }
+      let(:activity) { Fabricate(:quote, status: quoting_status, quoted_status: status, state: :accepted) }
+      let(:notification) { Fabricate(:notification, activity: activity, type: :quote, account: status.account) }
+
+      it 'returns the quoting status, and is from its author' do
+        expect(notification.target_status).to eq quoting_status
+        expect(notification.from_account).to eq quoting_status.account
+      end
+    end
+
+    context 'activity is the update of a quoted status' do
+      let(:quoting_status) { Fabricate(:status, text: 'Quoting') }
+      let(:notification) { Fabricate(:notification, activity: quoting_status, type: :quoted_update, account: quoting_status.account) }
+
+      before { Fabricate(:quote, status: quoting_status, quoted_status: status, state: :accepted) }
+
+      it 'returns the quoting status, and is from the author of the quoted status' do
+        expect(notification.target_status).to eq quoting_status
+        expect(notification.from_account).to eq status.account
+      end
+    end
   end
 
   describe '#type' do

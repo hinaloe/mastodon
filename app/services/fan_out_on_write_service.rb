@@ -39,6 +39,7 @@ class FanOutOnWriteService < BaseService
   def fan_out_to_local_recipients!
     deliver_to_self!
     notify_mentioned_accounts!
+    notify_quoted_account! unless @options[:skip_notifications]
     notify_about_update! if update? && !@options[:skip_notifications]
 
     case @status.visibility.to_sym
@@ -70,10 +71,23 @@ class FanOutOnWriteService < BaseService
     end
   end
 
+  # Only one notification is created per quote, as for mentions
+  def notify_quoted_account!
+    return unless @status.quote&.quoted_account&.local? && @status.quote.accepted?
+
+    LocalNotificationWorker.perform_async(@status.quote.quoted_account_id, @status.quote.id, 'Quote', 'quote')
+  end
+
   def notify_about_update!
     @status.reblogged_by_accounts.merge(Account.local).select(:id).reorder(nil).find_in_batches do |accounts|
       LocalNotificationWorker.push_bulk(accounts) do |account|
         [account.id, @status.id, 'Status', 'update']
+      end
+    end
+
+    @status.quotes.accepted.joins(:account).merge(Account.local).select(:id, :account_id, :status_id).reorder(nil).find_in_batches do |quotes|
+      LocalNotificationWorker.push_bulk(quotes) do |quote|
+        [quote.account_id, quote.status_id, 'Status', 'quoted_update']
       end
     end
   end
