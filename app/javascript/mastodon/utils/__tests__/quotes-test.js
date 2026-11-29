@@ -108,8 +108,14 @@ describe('getQuotePermission', () => {
   it('only lets followers try when followers can quote the post', () => {
     const status = makeStatus({ quote_approval: { automatic: ['followers'], manual: [], current_user: 'denied' } });
 
-    expect(getQuotePermission(status, { me: '20' })).toEqual('followers');
+    expect(getQuotePermission(status, { me: '20', relationship: fromJS({ following: false }) })).toEqual('followers');
     expect(getQuotePermission(status, { me: '20', relationship: fromJS({ following: true }) })).toEqual('unknown');
+  });
+
+  it('lets the viewer try when it is not known whether they follow the author', () => {
+    const status = makeStatus({ quote_approval: { automatic: ['followers'], manual: [], current_user: 'denied' } });
+
+    expect(getQuotePermission(status, { me: '20' })).toEqual('unknown');
   });
 
   it('denies posts nobody else can quote', () => {

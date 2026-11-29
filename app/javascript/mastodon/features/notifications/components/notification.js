@@ -245,7 +245,8 @@ class Notification extends ImmutablePureComponent {
     );
   }
 
-  // A post quoting the recipient's post, as upstream shows it
+  // A post quoting the recipient's post, shown as a new post like mentions,
+  // so that the filters of notifications apply to it
   renderQuote (notification, link) {
     const { intl, unread } = this.props;
 
@@ -264,8 +265,7 @@ class Notification extends ImmutablePureComponent {
 
           <StatusContainer
             id={notification.get('status')}
-            account={notification.get('account')}
-            muted
+            contextType='notifications'
             withDismiss
             hidden={this.props.hidden}
             getScrollPosition={this.props.getScrollPosition}

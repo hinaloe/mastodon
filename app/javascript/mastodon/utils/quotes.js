@@ -88,7 +88,12 @@ export const getQuotePermission = (status, { me, relationship } = {}) => {
   if (allows('public')) {
     return currentUser === 'denied' ? 'unknown' : 'denied';
   } else if (allows('followers')) {
-    return relationship && relationship.get('following') ? 'unknown' : 'followers';
+    // Without the relationship, the post is fetched again when quoted
+    if (!relationship) {
+      return 'unknown';
+    }
+
+    return relationship.get('following') ? 'unknown' : 'followers';
   }
 
   return 'denied';
