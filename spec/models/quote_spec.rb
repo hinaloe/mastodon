@@ -37,6 +37,20 @@ RSpec.describe Quote do
       expect(described_class.new(status: status, quoted_status: private_status)).to be_valid
     end
 
+    it 'sets the id of the request of a local post quoting a remote one' do
+      local_status = Fabricate(:status)
+      quote = described_class.create!(status: local_status, quoted_status: quoted_status)
+
+      expect(quote.activity_uri).to start_with("#{ActivityPub::TagManager.instance.uri_for(local_status.account)}/quote_requests/")
+    end
+
+    it 'does not set the id of a request for other quotes' do
+      local_status = Fabricate(:status)
+
+      expect(described_class.create!(status: local_status, quoted_status: Fabricate(:status)).activity_uri).to be_nil
+      expect(described_class.create!(status: status, quoted_status: quoted_status).activity_uri).to be_nil
+    end
+
     it 'is valid without a quoted post' do
       expect(described_class.new(status: status, quoted_status: nil)).to be_valid
     end

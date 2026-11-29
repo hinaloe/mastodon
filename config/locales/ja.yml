@@ -1418,6 +1418,8 @@ ja:
     edited_at_html: "%{date} 編集済み"
     errors:
       in_reply_not_found: あなたが返信しようとしている投稿は存在しないようです。
+      quoted_status_not_found: あなたが引用しようとしている投稿は存在しないようです。
+      quoted_user_not_mentioned: ダイレクトメッセージでは、メンションしていないユーザーの投稿は引用できません。
     open_in_web: Webで開く
     over_character_limit: 上限は%{max}文字です
     pin_errors:

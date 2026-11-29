@@ -20,4 +20,15 @@ describe PublishScheduledStatusWorker do
       expect(ScheduledStatus.find_by(id: scheduled_status.id)).to be_nil
     end
   end
+
+  context 'with a quote' do
+    let(:quoted_status) { Fabricate(:status, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+    let(:scheduled_status) { Fabricate(:scheduled_status, params: { text: 'Hello world, future!', quoted_status_id: quoted_status.id }) }
+
+    it 'creates a status quoting the post' do
+      subject.perform(scheduled_status.id)
+
+      expect(scheduled_status.account.statuses.first.quote).to have_attributes(quoted_status: quoted_status, state: 'accepted')
+    end
+  end
 end

@@ -310,4 +310,36 @@ RSpec.describe TextFormatter do
       end
     end
   end
+
+  describe '#to_s with a quoted post' do
+    subject { described_class.new(text, quoted_status: quoted_status).to_s }
+
+    let(:quoted_status) { Fabricate(:status) }
+    let(:url) { ActivityPub::TagManager.instance.url_for(quoted_status) }
+
+    context 'when the text does not link to the quoted post' do
+      let(:text) { 'Look at this' }
+
+      it 'prepends a paragraph linking to it' do
+        expect(subject).to start_with('<p class="quote-inline">RE: <a href="' + url + '"')
+        expect(subject).to end_with('<p>Look at this</p>')
+      end
+    end
+
+    context 'when the text already links to the quoted post' do
+      let(:text) { "Look at this #{url}" }
+
+      it 'does not add another link' do
+        expect(subject).to_not include('quote-inline')
+      end
+    end
+
+    context 'when there is no text' do
+      let(:text) { '' }
+
+      it 'only links to the quoted post' do
+        expect(subject).to start_with('<p class="quote-inline">RE: ')
+      end
+    end
+  end
 end

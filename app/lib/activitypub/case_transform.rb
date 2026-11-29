@@ -12,7 +12,10 @@ module ActivityPub::CaseTransform
       when Hash then value.deep_transform_keys! { |key| camel_lower(key) }
       when Symbol then camel_lower(value.to_s).to_sym
       when String
-        camel_lower_cache[value] ||= if value.start_with?('_:')
+        camel_lower_cache[value] ||= if value.start_with?('_misskey')
+                                       # Properties defined by Misskey, such as `_misskey_quote`, keep their name
+                                       value
+                                     elsif value.start_with?('_:')
                                        '_:' + value.gsub(/\A_:/, '').underscore.camelize(:lower)
                                      else
                                        value.underscore.camelize(:lower)

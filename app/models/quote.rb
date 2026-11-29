@@ -17,8 +17,9 @@
 #  updated_at        :datetime         not null
 #
 
-# A post quoting another post (FEP-044f). Only remote quote posts are
-# received for now; the quote is shown once the quoted account approved it.
+# A post quoting another post (FEP-044f). The quote is shown once the quoted
+# account approved it: at once for quotes of local posts, through a
+# `QuoteRequest` for local posts quoting remote ones.
 class Quote < ApplicationRecord
   include Paginable
 
@@ -33,6 +34,8 @@ class Quote < ApplicationRecord
   belongs_to :quoted_account, class_name: 'Account', optional: true
 
   before_validation :set_accounts
+  before_validation :set_activity_uri, on: :create, if: :requested_from_remote?
+  validates :activity_uri, presence: true, if: :requested_from_remote?
   validates :approval_uri, absence: true, if: -> { quoted_account&.local? }
   validate :validate_visibility
   validate :validate_original_quoted_status
@@ -90,6 +93,16 @@ class Quote < ApplicationRecord
     # The quoting post is not loaded when it has been soft-deleted
     self.account = status.account if status.present?
     self.quoted_account = quoted_status&.account
+  end
+
+  # Local posts quoting remote ones are approved through a `QuoteRequest`,
+  # whose id is stored to match the `Accept` or `Reject` answering it
+  def requested_from_remote?
+    account&.local? && quoted_account.present? && !quoted_account.local?
+  end
+
+  def set_activity_uri
+    self.activity_uri ||= [ActivityPub::TagManager.instance.uri_for(account), '/quote_requests/', SecureRandom.uuid].join
   end
 
   def validate_visibility

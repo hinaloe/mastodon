@@ -78,6 +78,112 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
         end
       end
 
+      context 'with a self-quote post' do
+        let!(:quoted_status) { Fabricate(:status, account: user.account) }
+
+        it 'returns a quote post' do
+          expect { post :create, params: { status: 'Hello world, this is a self-quote', quoted_status_id: quoted_status.id } }.to change(user.account.statuses, :count).by(1)
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json[:quote]).to include(state: 'accepted', quoted_status: a_hash_including(id: quoted_status.id.to_s))
+        end
+      end
+
+      context 'with a self-quote post and a CW but no text' do
+        let(:quoted_status) { Fabricate(:status, account: user.account) }
+
+        it 'returns a quote post linking to the quoted post' do
+          post :create, params: { spoiler_text: 'this is a CW', quoted_status_id: quoted_status.id }
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json[:quote]).to be_present
+          expect(body_as_json[:spoiler_text]).to eq 'this is a CW'
+          expect(body_as_json[:content]).to include('RE: ')
+        end
+      end
+
+      context 'with a quote of a post which can be quoted' do
+        let(:quoted_status) { Fabricate(:status, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+        let(:params) { { status: 'Hello, this is a quote', quoted_status_id: quoted_status.id, visibility: 'unlisted' } }
+
+        it 'returns a quote post' do
+          expect { post :create, params: params }.to change(user.account.statuses, :count).by(1)
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json[:quote]).to include(state: 'accepted')
+        end
+
+        context 'when the quoter is blocked by the quotee' do
+          before { quoted_status.account.block!(user.account) }
+
+          it 'returns an error and does not create a post' do
+            expect { post :create, params: params }.to_not change(user.account.statuses, :count)
+
+            expect(response).to have_http_status(404)
+          end
+        end
+
+        context 'when the quotee is blocked by the quoter' do
+          before { user.account.block!(quoted_status.account) }
+
+          it 'returns an error and does not create a post' do
+            expect { post :create, params: params }.to_not change(user.account.statuses, :count)
+
+            expect(response).to have_http_status(404)
+          end
+        end
+
+        context 'when quoting a boost of the post' do
+          let(:reblog) { Fabricate(:status, reblog: quoted_status) }
+
+          it 'quotes the boosted post' do
+            post :create, params: { status: 'Hello, this is a quote', quoted_status_id: reblog.id }
+
+            expect(response).to have_http_status(200)
+            expect(body_as_json[:quote][:quoted_status][:id]).to eq quoted_status.id.to_s
+          end
+        end
+
+        context 'with a private mention not mentioning the quoted account' do
+          it 'returns an error and does not create a post' do
+            expect { post :create, params: params.merge(visibility: 'direct') }.to_not change(user.account.statuses, :count)
+
+            expect(response).to have_http_status(422)
+          end
+        end
+
+        context 'with a private mention mentioning the quoted account' do
+          it 'returns a quote post' do
+            expect { post :create, params: params.merge(status: "Hello @#{quoted_status.account.acct}, this is a quote", visibility: 'direct') }.to change(user.account.statuses, :count).by(1)
+
+            expect(response).to have_http_status(200)
+            expect(body_as_json[:quote]).to be_present
+          end
+        end
+      end
+
+      context 'with a quote of a post which cannot be quoted' do
+        let(:quoted_status) { Fabricate(:status, quote_approval_policy: 0) }
+
+        it 'returns an error and does not create a post' do
+          expect { post :create, params: { status: 'Hello, this is a quote', quoted_status_id: quoted_status.id } }.to_not change(user.account.statuses, :count)
+
+          expect(response).to have_http_status(404)
+        end
+      end
+
+      context 'with a quote of a private post of someone else' do
+        let(:quoted_status) { Fabricate(:status, visibility: :private, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+
+        before { user.account.follow!(quoted_status.account) }
+
+        it 'returns an error and does not create a post' do
+          expect { post :create, params: { status: 'Hello, this is a quote', quoted_status_id: quoted_status.id } }.to_not change(user.account.statuses, :count)
+
+          expect(response).to have_http_status(404)
+        end
+      end
+
       context 'when exceeding rate limit' do
         before do
           rate_limiter = RateLimiter.new(user.account, family: :statuses)

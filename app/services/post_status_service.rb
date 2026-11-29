@@ -11,6 +11,7 @@ class PostStatusService < BaseService
   # @param [Hash] options
   # @option [String] :text Message
   # @option [Status] :thread Optional status to reply to
+  # @option [Status] :quoted_status Optional status to quote
   # @option [String] :quote_approval_policy Who can quote the post, one of `public`, `followers` or `nobody`; defaults to the user's setting
   # @option [Boolean] :sensitive
   # @option [String] :visibility
@@ -28,6 +29,7 @@ class PostStatusService < BaseService
     @options     = options
     @text        = @options[:text] || ''
     @in_reply_to = @options[:thread]
+    @quoted_status = @options[:quoted_status]
 
     return idempotency_duplicate if idempotency_given? && idempotency_duplicate?
 
@@ -51,9 +53,11 @@ class PostStatusService < BaseService
 
   def preprocess_attributes!
     @sensitive    = (@options[:sensitive].nil? ? @account.user&.setting_default_sensitive : @options[:sensitive]) || @options[:spoiler_text].present?
-    @text         = @options.delete(:spoiler_text) if @text.blank? && @options[:spoiler_text].present?
+    @text         = @options.delete(:spoiler_text) if @text.blank? && @options[:spoiler_text].present? && @quoted_status.blank?
     @visibility   = @options[:visibility] || @account.user&.setting_default_privacy
     @visibility   = :unlisted if @visibility&.to_sym == :public && @account.silenced?
+    # Quoting a followers-only post (necessarily one's own) makes the quote followers-only too
+    @visibility   = :private if @quoted_status&.private_visibility? && %i(public unlisted).include?(@visibility&.to_sym)
     @scheduled_at = @options[:scheduled_at]&.to_datetime
     @scheduled_at = nil if scheduled_in_the_past?
     @quote_approval_policy = Status.quote_approval_policy_for(@options[:quote_approval_policy].presence || @account.user&.setting_default_quote_policy || 'public')
@@ -65,16 +69,75 @@ class PostStatusService < BaseService
     # The following transaction block is needed to wrap the UPDATEs to
     # the media attachments when the status is created
 
+    @status = @account.statuses.new(status_attributes)
+    safeguard_private_mention_quote!(@status)
+    attach_quote!(@status)
+
     ApplicationRecord.transaction do
-      @status = @account.statuses.create!(status_attributes)
+      @status.save!
     end
 
     process_hashtags_service.call(@status)
     process_mentions_service.call(@status)
+    approve_local_quote!
+  end
+
+  # Direct posts may only quote posts of people they mention, so that a
+  # private conversation does not reach someone else through a quote
+  def safeguard_private_mention_quote!(status)
+    return if @quoted_status.nil? || @visibility&.to_sym != :direct
+    return if @quoted_status.account_id == @account.id || mentions_quoted_account?
+
+    status.errors.add(:base, I18n.t('statuses.errors.quoted_user_not_mentioned'))
+    raise ActiveRecord::RecordInvalid, status
+  end
+
+  # Mentions are only processed once the post is saved, so look for the
+  # quoted account in the text instead, as `ProcessMentionsService` would
+  def mentions_quoted_account?
+    quoted_account = @quoted_status.account
+
+    @text.scan(Account::MENTION_RE).any? do |match|
+      username, domain = match.first.split('@', 2)
+      domain = nil if domain.nil? || TagManager.instance.local_domain?(domain)
+
+      next false unless username.casecmp?(quoted_account.username)
+
+      domain.nil? ? quoted_account.local? : TagManager.instance.normalize_domain(domain).casecmp?(quoted_account.domain.to_s)
+    end
+  end
+
+  # The quote is validated explicitly, as an invalid `has_one` association
+  # would otherwise be silently dropped when saving the post
+  def attach_quote!(status)
+    return if @quoted_status.nil?
+
+    status.quote = Quote.new(status: status, quoted_status: @quoted_status)
+    status.quote.validate!
+  end
+
+  # Quotes of local posts are approved or refused at once, according to the
+  # policy of the quoted post; quotes of remote posts are requested in
+  # `postprocess_status!`
+  def approve_local_quote!
+    quote = @status.quote
+    return if quote.nil?
+
+    quote.ensure_quoted_access
+
+    return unless @quoted_status.local?
+
+    if StatusPolicy.new(@account, @quoted_status).quote?
+      quote.accept!
+    else
+      quote.reject!
+    end
   end
 
   def schedule_status!
     status_for_validation = @account.statuses.build(status_attributes)
+    safeguard_private_mention_quote!(status_for_validation)
+    attach_quote!(status_for_validation)
 
     if status_for_validation.valid?
       # Marking the status as destroyed is necessary to prevent the status from being
@@ -99,6 +162,7 @@ class PostStatusService < BaseService
     DistributionWorker.perform_async(@status.id)
     ActivityPub::DistributionWorker.perform_async(@status.id)
     PollExpirationNotifyWorker.perform_at(@status.poll.expires_at, @status.poll.id) if @status.poll
+    ActivityPub::QuoteRequestWorker.perform_async(@status.quote.id) if @status.quote&.pending? && @status.quote.quoted_status.present? && !@status.quote.quoted_status.local?
   end
 
   def validate_media!
@@ -193,6 +257,7 @@ class PostStatusService < BaseService
     @options.tap do |options_hash|
       options_hash[:in_reply_to_id]  = options_hash.delete(:thread)&.id
       options_hash[:application_id]  = options_hash.delete(:application)&.id
+      options_hash[:quoted_status_id] = options_hash.delete(:quoted_status)&.id
       options_hash[:scheduled_at]    = nil
       options_hash[:idempotency]     = nil
       options_hash[:with_rate_limit] = false
