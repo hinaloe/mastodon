@@ -167,6 +167,29 @@ RSpec.describe ActivityPub::Activity::Accept, 'of a QuoteRequest' do
     include_examples 'ignored'
   end
 
+  context 'when the authorization does not exist' do
+    before do
+      stub_request(:get, approval_uri).to_return(status: 404)
+    end
+
+    it 'rejects the quote and updates local timelines only' do
+      expect { subject.perform }.to change { quote.reload.state }.from('pending').to('rejected')
+      expect(DistributionWorker).to have_received(:perform_async).with(status.id, { 'update' => true, 'skip_notifications' => true })
+      expect(ActivityPub::StatusUpdateDistributionWorker).to_not have_received(:perform_async)
+    end
+  end
+
+  context 'when the authorization cannot be fetched for now' do
+    before do
+      stub_request(:get, approval_uri).to_return(status: 503)
+    end
+
+    it 'raises so that the Accept is processed again later, and keeps the quote pending' do
+      expect { subject.perform }.to raise_error(Mastodon::UnexpectedResponseError)
+      expect(quote.reload.state).to eq 'pending'
+    end
+  end
+
   context 'when the quoted status is not from the sender of the Accept' do
     let(:quoted_status) { Fabricate(:status, account: Fabricate(:account, domain: 'other.example.com', uri: 'https://other.example.com/users/carol'), uri: 'https://other.example.com/statuses/1') }
 

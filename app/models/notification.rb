@@ -159,7 +159,8 @@ class Notification < ApplicationRecord
 
     # Edits of quoted posts are notified to those quoting them, on behalf of
     # the author of the edited post
-    if type == :quoted_update
+    # The raw attribute is compared, as `type` would be memoized before it is set
+    if self[:type].to_s == 'quoted_update'
       self.from_account_id = activity&.quote&.quoted_account_id
       return
     end

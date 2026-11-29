@@ -57,6 +57,12 @@ RSpec.describe Notification, type: :model do
     end
   end
 
+  describe '.new' do
+    it 'can be built without attributes' do
+      expect(Notification.new.from_account_id).to be_nil
+    end
+  end
+
   describe '#type' do
     it 'returns :reblog for a Status' do
       notification = Notification.new(activity: Status.new)

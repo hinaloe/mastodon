@@ -45,6 +45,10 @@ class ActivityPub::Activity::Accept < ActivityPub::Activity
     return if status.nil? || !status.local?
 
     ActivityPub::VerifyQuoteService.new.call(quote, approval_uri, request_id: @options[:request_id])
+
+    # The authorization could not be verified, e.g. because it does not
+    # exist, in which case the quote has been rejected
+    return DistributionWorker.perform_async(status.id, { 'update' => true, 'skip_notifications' => true }) if quote.rejected?
     return unless quote.accepted?
 
     # Show the approved quote to local followers, without notifying boosters,

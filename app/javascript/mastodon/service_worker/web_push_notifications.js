@@ -72,6 +72,9 @@ const cloneNotification = notification => {
 const formatMessage = (messageId, locale, values = {}) =>
   (new IntlMessageFormat(locales[locale][messageId], locale)).format(values);
 
+// Quotes use the message of upstream, whose id does not follow the others
+const titleMessageIdOf = type => type === 'quote' ? 'notification.label.quote' : `notification.${type}`;
+
 const htmlToPlainText = html =>
   unescape(html.replace(/<br\s*\/?>/g, '\n').replace(/<\/p><p>/g, '\n\n').replace(/<[^>]*>/g, ''));
 
@@ -83,7 +86,7 @@ const handlePush = (event) => {
     fetchFromApi(`/api/v1/notifications/${notification_id}`, 'get', access_token).then(notification => {
       const options = {};
 
-      options.title     = formatMessage(`notification.${notification.type}`, preferred_locale, { name: notification.account.display_name.length > 0 ? notification.account.display_name : notification.account.username });
+      options.title     = formatMessage(titleMessageIdOf(notification.type), preferred_locale, { name: notification.account.display_name.length > 0 ? notification.account.display_name : notification.account.username });
       options.body      = notification.status && htmlToPlainText(notification.status.content);
       options.icon      = notification.account.avatar_static;
       options.timestamp = notification.created_at && new Date(notification.created_at);
