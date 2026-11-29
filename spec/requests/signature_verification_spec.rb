@@ -143,7 +143,6 @@ RSpec.describe 'signature verification concern' do
         expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
       end
     end
-    end
 
     context 'with a valid signature on a GET request that has a query string' do
       let(:signature_input) do
