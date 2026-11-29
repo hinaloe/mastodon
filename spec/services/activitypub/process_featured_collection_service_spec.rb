@@ -46,6 +46,20 @@ RSpec.describe ActivityPub::ProcessFeaturedCollectionService do
     end
   end
 
+  context 'when `totalItems` does not fit in the database' do
+    it 'stores the largest number it can' do
+      collection = subject.call(account, featured_collection_json.merge('totalItems' => 2**40))
+
+      expect(collection.original_number_of_items).to eq((2**31) - 1)
+    end
+
+    it 'stores 0 for negative numbers' do
+      collection = subject.call(account, featured_collection_json.merge('totalItems' => -1))
+
+      expect(collection.original_number_of_items).to eq 0
+    end
+  end
+
   context 'when `attributedTo` does not match the given account' do
     let(:attributed_to) { 'https://example.com/random/account' }
 

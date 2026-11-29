@@ -7,6 +7,8 @@ class ActivityPub::ProcessFeaturedCollectionService
   include Lockable
 
   ITEMS_LIMIT = 150
+  # The largest value of the `integer` column storing `totalItems`
+  MAX_INTEGER = (2**31) - 1
 
   def call(account, json, request_id: nil)
     @account = account
@@ -75,7 +77,7 @@ class ActivityPub::ProcessFeaturedCollectionService
       # Unlike upstream, do not refuse collections missing these flags
       sensitive: @json['sensitive'] == true,
       discoverable: @json['discoverable'] == true,
-      original_number_of_items: @json['totalItems'].is_a?(Integer) ? @json['totalItems'] : 0,
+      original_number_of_items: @json['totalItems'].is_a?(Integer) ? @json['totalItems'].clamp(0, MAX_INTEGER) : 0,
       tag_name:,
       url:,
     }
