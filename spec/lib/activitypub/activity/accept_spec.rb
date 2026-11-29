@@ -172,10 +172,25 @@ RSpec.describe ActivityPub::Activity::Accept, 'of a QuoteRequest' do
       stub_request(:get, approval_uri).to_return(status: 404)
     end
 
-    it 'rejects the quote and updates local timelines only' do
-      expect { subject.perform }.to change { quote.reload.state }.from('pending').to('rejected')
-      expect(DistributionWorker).to have_received(:perform_async).with(status.id, { 'update' => true, 'skip_notifications' => true })
+    it 'keeps the quote pending, so that a later Accept can be taken into account' do
+      expect { subject.perform }.to_not(change { quote.reload.state })
+      expect(DistributionWorker).to_not have_received(:perform_async)
       expect(ActivityPub::StatusUpdateDistributionWorker).to_not have_received(:perform_async)
+
+      stub_request(:get, approval_uri).to_return(status: 200, body: authorization_json.to_json, headers: { 'Content-Type': 'application/activity+json' })
+      described_class.new(json, sender).perform
+
+      expect(quote.reload.state).to eq 'accepted'
+    end
+  end
+
+  context 'when the authorization is not served as ActivityPub' do
+    before do
+      stub_request(:get, approval_uri).to_return(status: 200, body: '<html></html>', headers: { 'Content-Type': 'text/html' })
+    end
+
+    it 'keeps the quote pending' do
+      expect { subject.perform }.to_not(change { quote.reload.state })
     end
   end
 

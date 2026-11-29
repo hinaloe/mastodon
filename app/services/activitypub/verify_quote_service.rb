@@ -35,8 +35,12 @@ class ActivityPub::VerifyQuoteService < BaseService
   # @param prefetched_approval [String, nil] Body of the `QuoteAuthorization`
   # @param request_id [String, nil]
   # @param depth [Integer, nil] Number of posts fetched synchronously so far
-  def call(quote, approval_uri, fetchable_quoted_uri: nil, prefetched_approval: nil, request_id: nil, depth: nil)
+  # @param keep_pending [Boolean] Do not reject the quote when the
+  #   authorization cannot be fetched, e.g. for the `Accept` of a request,
+  #   which a later `Accept` may still prove
+  def call(quote, approval_uri, fetchable_quoted_uri: nil, prefetched_approval: nil, request_id: nil, depth: nil, keep_pending: false)
     @request_id = request_id
+    @keep_pending = keep_pending
     @depth = depth || 0
     @quote = quote
     @approval_uri = approval_uri.presence || @quote.approval_uri
@@ -55,7 +59,10 @@ class ActivityPub::VerifyQuoteService < BaseService
     end
 
     @json = fetch_approval_object(@approval_uri, prefetched_body: prefetched_approval)
-    return quote.reject! if @json.nil?
+    if @json.nil?
+      quote.reject! unless @keep_pending
+      return
+    end
 
     @attributed_to = string_uri(first_of_value(@json['attributedTo']))
     return if @attributed_to.nil? || non_matching_uri_hosts?(@approval_uri, @attributed_to)

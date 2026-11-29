@@ -27,6 +27,13 @@ RSpec.describe ActivityPub::VerifyQuoteService, type: :service do
         end
       end
 
+      context 'when asked to keep the quote pending' do
+        it 'does not reject the quote' do
+          expect { subject.call(quote, approval_uri_arg, keep_pending: true) }
+            .to_not change(quote, :state)
+        end
+      end
+
       context 'with an already-verified quote' do
         let(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri_record, state: :accepted) }
 
