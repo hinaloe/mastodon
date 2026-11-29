@@ -61,6 +61,7 @@ class ActivityPub::ProcessAccountService < BaseService
 
     unless @options[:only_key] || @account.suspended?
       check_featured_collection! if @account.featured_collection_url.present?
+      check_featured_collections_collection! if @account.collections_url.present?
       check_links! unless @account.fields.empty?
     end
 
@@ -193,6 +194,10 @@ class ActivityPub::ProcessAccountService < BaseService
 
   def check_featured_collection!
     ActivityPub::SynchronizeFeaturedCollectionWorker.perform_async(@account.id, { 'request_id' => @options[:request_id] })
+  end
+
+  def check_featured_collections_collection!
+    ActivityPub::SynchronizeFeaturedCollectionsCollectionWorker.perform_async(@account.id, @options[:request_id])
   end
 
   def check_links!

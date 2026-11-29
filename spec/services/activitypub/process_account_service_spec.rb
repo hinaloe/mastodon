@@ -49,10 +49,13 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
 
     before do
       stub_request(:get, 'https://foo.test/followers').to_return(status: 404)
+      stub_request(:get, 'https://foo.test/collections').to_return(status: 404)
     end
 
-    it 'stores them' do
+    it 'stores them and fetches the featured collections' do
       account = subject.call('alice', 'foo.test', payload)
+
+      expect(a_request(:get, 'https://foo.test/collections')).to have_been_made.once
 
       expect(account.collections_url).to eq 'https://foo.test/collections'
       expect(account.feature_approval_policy).to eq((InteractionPolicy::POLICY_FLAGS[:followers] << 16) | InteractionPolicy::POLICY_FLAGS[:public])

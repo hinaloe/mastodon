@@ -2,8 +2,22 @@
 
 class ActivityPub::Activity::Add < ActivityPub::Activity
   def perform
-    return unless @json['target'].present? && value_or_id(@json['target']) == @account.featured_collection_url
+    return if @json['target'].blank?
 
+    case value_or_id(@json['target'])
+    when @account.featured_collection_url
+      add_featured
+    when @account.collections_url.presence
+      add_collection
+    else
+      @collection = @account.collections.find_by(uri: value_or_id(@json['target']))
+      add_collection_item if @collection
+    end
+  end
+
+  private
+
+  def add_featured
     # Mastodon 4.0 and later also add featured hashtags to this collection,
     # which this version does not support
     return if @object.is_a?(Hash) && @object['type'] == 'Hashtag'
@@ -13,5 +27,19 @@ class ActivityPub::Activity::Add < ActivityPub::Activity
     return unless !status.nil? && status.account_id == @account.id && !@account.pinned?(status)
 
     StatusPin.create!(account: @account, status: status)
+  end
+
+  # A collection (FEP-7aa9) the account features
+  def add_collection
+    if @object.is_a?(Hash)
+      ActivityPub::ProcessFeaturedCollectionService.new.call(@account, @object, request_id: @options[:request_id])
+    else
+      ActivityPub::FetchRemoteFeaturedCollectionService.new.call(object_uri, request_id: @options[:request_id])
+    end
+  end
+
+  # An account featured in one of the collections of the account
+  def add_collection_item
+    ActivityPub::ProcessFeaturedItemService.new.call(@collection, @object, request_id: @options[:request_id])
   end
 end

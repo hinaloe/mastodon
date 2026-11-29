@@ -10,7 +10,12 @@ Fabricator(:collection) do
 end
 
 Fabricator(:remote_collection, from: :collection) do
-  account { Fabricate.build(:account, domain: 'example.com', uri: 'https://example.com/actor/1', inbox_url: 'https://example.com/actor/1/inbox') }
+  account do
+    Fabricate.build(:account, domain: 'example.com').tap do |account|
+      account.uri = "https://example.com/users/#{account.username}"
+      account.inbox_url = "#{account.uri}/inbox"
+    end
+  end
   local false
   description nil
   description_html '<p>People to follow</p>'
