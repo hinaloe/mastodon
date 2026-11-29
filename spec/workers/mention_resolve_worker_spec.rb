@@ -27,6 +27,14 @@ RSpec.describe MentionResolveWorker do
         allow(service_double).to receive(:call).with(uri, anything) { Fabricate(:account, domain: 'example.com', uri: uri) }
       end
 
+      it 'does not fail when the mention already exists' do
+        account = Fabricate(:account, domain: 'example.com', uri: uri)
+        Fabricate(:mention, status: status, account: account)
+
+        expect { subject }.to_not raise_error
+        expect(status.reload.mentions.count).to eq 1
+      end
+
       it 'resolves the account and adds a new mention' do
         expect { subject }
           .to change { status.reload.mentions.to_a }.from([]).to(a_collection_including(having_attributes(account: having_attributes(uri: uri), silent: false)))

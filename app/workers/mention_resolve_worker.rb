@@ -12,12 +12,13 @@ class MentionResolveWorker
     return if status.nil?
 
     account = account_from_uri(uri)
-    account = ActivityPub::FetchRemoteAccountService.new.call(uri, request_id: options[:request_id]) if account.nil?
+    account = ActivityPub::FetchRemoteAccountService.new.call(uri, request_id: options['request_id']) if account.nil?
 
     return if account.nil?
 
-    status.mentions.create!(account: account, silent: false)
-  rescue ActiveRecord::RecordNotFound
+    # The mention may have been created in the meantime, for instance by an edit
+    status.mentions.find_or_create_by!(account: account)
+  rescue ActiveRecord::RecordNotFound, ActiveRecord::RecordNotUnique
     # Do nothing
   rescue Mastodon::UnexpectedResponseError => e
     response = e.response
