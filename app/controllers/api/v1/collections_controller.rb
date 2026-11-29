@@ -17,6 +17,7 @@ class Api::V1::CollectionsController < Api::BaseController
 
   def index
     authorize @account, :index_collections?
+    Collection.preload_items_for(@collections, current_account)
 
     render json: @collections, each_serializer: REST::CollectionSerializer, adapter: :json
   rescue Mastodon::NotPermittedError
@@ -41,7 +42,7 @@ class Api::V1::CollectionsController < Api::BaseController
                    .with_tag
                    .order(created_at: :desc)
                    .offset(offset_param)
-                   .limit(limit_param(DEFAULT_COLLECTIONS_LIMIT))
+                   .limit(collections_limit_param)
     @collections = @collections.discoverable unless @account == current_account
   end
 
@@ -56,21 +57,25 @@ class Api::V1::CollectionsController < Api::BaseController
   def next_path
     return unless records_continue?
 
-    api_v1_account_collections_url(@account, pagination_params(offset: offset_param + limit_param(DEFAULT_COLLECTIONS_LIMIT)))
+    api_v1_account_collections_url(@account, pagination_params(offset: offset_param + collections_limit_param))
   end
 
   def prev_path
     return if offset_param.zero?
 
-    api_v1_account_collections_url(@account, pagination_params(offset: [offset_param - limit_param(DEFAULT_COLLECTIONS_LIMIT), 0].max))
+    api_v1_account_collections_url(@account, pagination_params(offset: [offset_param - collections_limit_param, 0].max))
   end
 
   def records_continue?
-    @collections.size == limit_param(DEFAULT_COLLECTIONS_LIMIT)
+    @collections.size == collections_limit_param
   end
 
   def offset_param
-    params[:offset].to_i
+    [params[:offset].to_i, 0].max
+  end
+
+  def collections_limit_param
+    [limit_param(DEFAULT_COLLECTIONS_LIMIT), 1].max
   end
 
   def pagination_params(core_params)

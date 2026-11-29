@@ -51,6 +51,39 @@ RSpec.describe Api::V1::CollectionsController, type: :controller do
       end
     end
 
+    context 'with out-of-range limit and offset params' do
+      let(:params) { { account_id: account.id, limit: '0', offset: '-5' } }
+
+      it 'returns one result from the start' do
+        get :index, params: params
+
+        expect(response).to have_http_status(200)
+        expect(body_as_json[:collections].size).to eq 1
+        expect(response.headers['Link'].find_link(%w(rel prev))).to be_nil
+        expect(response.headers['Link'].find_link(%w(rel next)).href).to eq api_v1_account_collections_url(account, limit: 0, offset: 1)
+      end
+    end
+
+    context 'with items' do
+      let(:blocked) { Fabricate(:account) }
+
+      before do
+        collections = account.collections.to_a
+        Fabricate(:collection_item, collection: collections.first, state: :accepted)
+        Fabricate(:collection_item, collection: collections.first, state: :pending)
+        Fabricate(:collection_item, collection: collections.second, account: blocked, state: :accepted)
+        user.account.block!(blocked)
+      end
+
+      it 'returns the items shown to the user, counted from them' do
+        get :index, params: params
+
+        counts = body_as_json[:collections].to_h { |collection| [collection[:id], [collection[:item_count], collection[:items].size]] }
+        collections = account.collections.to_a
+        expect(counts).to include(collections.first.id.to_s => [1, 1], collections.second.id.to_s => [0, 0])
+      end
+    end
+
     context 'when some collections are not discoverable' do
       before { Fabricate(:remote_collection, account:, discoverable: false) }
 

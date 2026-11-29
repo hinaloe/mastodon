@@ -54,6 +54,23 @@ class Collection < ApplicationRecord
   scope :discoverable, -> { where(discoverable: true) }
   scope :local, -> { where(local: true) }
 
+  # Loads the items shown to `account` (see `#items_for`) for several
+  # collections with a single query, to avoid one per collection
+  def self.preload_items_for(collections, account = nil)
+    collections = collections.to_a
+    return collections if collections.empty?
+
+    items = CollectionItem.where(collection_id: collections.map(&:id)).pending_or_accepted.ordered
+    items = items.not_blocked_by(account) unless account.nil?
+    items_by_collection = items.group_by(&:collection_id)
+
+    collections.each do |collection|
+      collection_items = items_by_collection.fetch(collection.id, [])
+      collection_items = collection_items.select(&:accepted?) unless account&.id == collection.account_id
+      collection.preloaded_items_for(account, collection_items)
+    end
+  end
+
   def remote?
     !local?
   end
@@ -69,6 +86,12 @@ class Collection < ApplicationRecord
       result = result.not_blocked_by(account) unless account.nil?
       result
     end
+  end
+
+  # Used by `.preload_items_for`
+  def preloaded_items_for(account, items)
+    @items_for ||= {}
+    @items_for[[account&.id, false]] = items
   end
 
   def tag_name

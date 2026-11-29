@@ -28,8 +28,10 @@ class REST::CollectionSerializer < ActiveModel::Serializer
     Sanitize.fragment(object.description_html, Sanitize::Config::MASTODON_STRICT)
   end
 
+  # Loaded once, as an array, so that counting does not query again. Lists of
+  # collections preload them with `Collection.preload_items_for`.
   def items
-    @items ||= object.items_for(current_user&.account)
+    @items ||= object.items_for(current_user&.account).to_a
   end
 
   def item_count

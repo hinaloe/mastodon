@@ -51,6 +51,13 @@ RSpec.describe Api::V1::InCollectionsController, type: :controller do
       end
     end
 
+    it 'does not fail on out-of-range limit and offset params' do
+      get :index, params: { account_id: user.account.id, limit: '0', offset: '-1' }
+
+      expect(response).to have_http_status(200)
+      expect(body_as_json[:collections].size).to eq 1
+    end
+
     it 'refuses to list the collections of other accounts' do
       get :index, params: { account_id: Fabricate(:account).id }
 

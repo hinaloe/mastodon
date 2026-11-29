@@ -15,6 +15,7 @@ class Api::V1::InCollectionsController < Api::BaseController
 
   def index
     authorize @account, :index_featured_in_collections?
+    Collection.preload_items_for(@collections, current_account)
 
     render json: @collections, each_serializer: REST::CollectionSerializer, adapter: :json
   end
@@ -33,7 +34,7 @@ class Api::V1::InCollectionsController < Api::BaseController
                            .with_tag
                            .order(id: :desc)
                            .offset(offset_param)
-                           .limit(limit_param(DEFAULT_COLLECTIONS_LIMIT))
+                           .limit(collections_limit_param)
   end
 
   def insert_pagination_headers
@@ -43,21 +44,25 @@ class Api::V1::InCollectionsController < Api::BaseController
   def next_path
     return unless records_continue?
 
-    api_v1_account_in_collections_url(@account, pagination_params(offset: offset_param + limit_param(DEFAULT_COLLECTIONS_LIMIT)))
+    api_v1_account_in_collections_url(@account, pagination_params(offset: offset_param + collections_limit_param))
   end
 
   def prev_path
     return if offset_param.zero?
 
-    api_v1_account_in_collections_url(@account, pagination_params(offset: [offset_param - limit_param(DEFAULT_COLLECTIONS_LIMIT), 0].max))
+    api_v1_account_in_collections_url(@account, pagination_params(offset: [offset_param - collections_limit_param, 0].max))
   end
 
   def records_continue?
-    @collections.size == limit_param(DEFAULT_COLLECTIONS_LIMIT)
+    @collections.size == collections_limit_param
   end
 
   def offset_param
-    params[:offset].to_i
+    [params[:offset].to_i, 0].max
+  end
+
+  def collections_limit_param
+    [limit_param(DEFAULT_COLLECTIONS_LIMIT), 1].max
   end
 
   def pagination_params(core_params)

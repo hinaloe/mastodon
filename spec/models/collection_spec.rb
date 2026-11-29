@@ -65,6 +65,33 @@ RSpec.describe Collection do
     end
   end
 
+  describe '.preload_items_for' do
+    let(:owner) { Fabricate(:account, domain: 'example.com') }
+    let(:collections) { Fabricate.times(2, :remote_collection, account: owner) }
+    let(:viewer) { Fabricate(:account) }
+
+    before do
+      collections.each do |collection|
+        Fabricate(:collection_item, collection:, state: :accepted)
+        Fabricate(:collection_item, collection:, state: :pending)
+        Fabricate(:collection_item, collection:, state: :revoked)
+      end
+      viewer.block!(collections.first.collection_items.accepted.first.account)
+    end
+
+    [nil, :viewer, :owner].each do |who|
+      it "loads the same items as `#items_for` for #{who || 'nobody'}" do
+        account = { viewer:, owner: }[who]
+        expected = Collection.where(id: collections.map(&:id)).order(:id).map { |collection| collection.items_for(account).to_a }
+
+        preloaded = Collection.where(id: collections.map(&:id)).order(:id).to_a
+        Collection.preload_items_for(preloaded, account)
+
+        expect(preloaded.map { |collection| collection.items_for(account) }).to eq expected
+      end
+    end
+  end
+
   describe '#tag_name=' do
     subject { Fabricate.build(:remote_collection) }
 
