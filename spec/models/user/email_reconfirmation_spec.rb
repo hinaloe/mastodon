@@ -5,7 +5,8 @@ require 'rails_helper'
 # GHSA-57hq-95w6-v4fc (CVE-2026-32700): with reconfirmable, Devise before
 # 5.0.3 skipped writing unconfirmed_email when it did not change, so two
 # concurrent email changes could pair one request's token with the other's
-# address.
+# address. Devise 5.0.3 and later always write it; this guards against a
+# downgrade or an override of the Devise callback.
 RSpec.describe User, type: :model do
   describe 'changing the email address' do
     let(:user) { Fabricate(:user, email: 'owner@example.com') }

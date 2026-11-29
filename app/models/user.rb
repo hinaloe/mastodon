@@ -397,17 +397,6 @@ class User < ApplicationRecord
 
   protected
 
-  # Devise before 5.0.3 only writes unconfirmed_email when its value
-  # changes, while it always writes a new confirmation_token. Two
-  # concurrent email changes can then leave the token of one request next
-  # to the address of the other, letting someone confirm an address they
-  # do not own (GHSA-57hq-95w6-v4fc, CVE-2026-32700). Marking the column
-  # as changed always writes it together with the token.
-  def postpone_email_change_until_confirmation_and_regenerate_confirmation_token
-    unconfirmed_email_will_change!
-    super
-  end
-
   def send_devise_notification(notification, *args, **kwargs)
     # This method can be called in `after_update` and `after_commit` hooks,
     # but we must make sure the mailer is actually called *after* commit,
