@@ -62,6 +62,12 @@ gem 'idn-ruby', require: 'idn'
 gem 'kaminari', '~> 1.2'
 gem 'link_header', '~> 0.0'
 gem 'linzer', '~> 0.8.0'
+# linzer depends on these default gems. Keep the versions Ruby 3.4 bundles, so
+# that adding linzer does not change Net::HTTP or CGI for the rest of the app
+# (net-http 0.7 and later no longer set a default Content-Type on bodies).
+gem 'cgi', '~> 0.4.2'
+gem 'forwardable', '~> 1.3.3'
+gem 'net-http', '~> 0.6.0'
 gem 'mime-types', '~> 3.4.1', require: 'mime/types/columnar'
 gem 'nokogiri', '~> 1.13'
 gem 'oj', '~> 3.13'

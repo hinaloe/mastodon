@@ -185,7 +185,7 @@ GEM
     case_transform (0.2)
       activesupport
     cbor (0.6.2.2)
-    cgi (0.5.2)
+    cgi (0.4.2)
     charlock_holmes (0.7.9)
     chewy (7.6.0)
       activesupport (>= 5.2)
@@ -297,7 +297,7 @@ GEM
       fog-json (>= 1.0)
       ipaddress (>= 0.8)
     formatador (0.3.0)
-    forwardable (1.4.0)
+    forwardable (1.3.3)
     fugit (1.14.0)
       et-orbi (~> 1.4)
       raabro (~> 1.4)
@@ -455,8 +455,8 @@ GEM
     multi_json (1.21.2)
     multipart-post (2.4.1)
     mutex_m (0.3.0)
-    net-http (0.9.1)
-      uri (>= 0.11.1)
+    net-http (0.6.0)
+      uri
     net-imap (0.6.8)
       date
       net-protocol
@@ -868,6 +868,7 @@ DEPENDENCIES
   capistrano-rbenv (~> 2.2)
   capistrano-yarn (~> 2.0)
   capybara (~> 3.37)
+  cgi (~> 0.4.2)
   charlock_holmes (~> 0.7.7)
   chewy (~> 7.2)
   climate_control (~> 0.2)
@@ -889,6 +890,7 @@ DEPENDENCIES
   fastimage
   fog-core (<= 2.1.0)
   fog-openstack (~> 0.3)
+  forwardable (~> 1.3.3)
   fuubar (~> 2.5)
   gitlab-omniauth-openid-connect (~> 0.9.1)
   hamlit-rails (~> 0.2)
@@ -915,6 +917,7 @@ DEPENDENCIES
   microformats (~> 4.2)
   mime-types (~> 3.4.1)
   mutex_m
+  net-http (~> 0.6.0)
   net-ldap (~> 0.17)
   nkf
   nokogiri (~> 1.13)
