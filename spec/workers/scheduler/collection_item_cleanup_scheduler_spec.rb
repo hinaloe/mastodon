@@ -10,10 +10,10 @@ RSpec.describe Scheduler::CollectionItemCleanupScheduler do
   let!(:old_rejected_item) { Fabricate(:unverified_remote_collection_item, state: :rejected, updated_at: 2.days.ago) }
   let!(:recent_revoked_item) { Fabricate(:collection_item, state: :revoked, updated_at: 1.hour.ago) }
 
-  it 'removes old rejected and revoked items' do
+  it 'removes old rejected items, but keeps revoked ones' do
     subject.perform
 
     expect(CollectionItem.where(id: [accepted_item.id, old_revoked_item.id, old_rejected_item.id, recent_revoked_item.id]).pluck(:id))
-      .to contain_exactly(accepted_item.id, recent_revoked_item.id)
+      .to contain_exactly(accepted_item.id, old_revoked_item.id, recent_revoked_item.id)
   end
 end

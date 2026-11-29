@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-# Forgets rejected and revoked collection items (FEP-7aa9) after a while, as
-# upstream does, so that an inclusion refused or revoked once can be
-# requested again later
+# Forgets rejected collection items (FEP-7aa9) after a while, so that an
+# inclusion refused once can be requested again later. Unlike upstream,
+# revoked items are kept, so that an inclusion the user revoked is not
+# accepted again by a new request.
 class Scheduler::CollectionItemCleanupScheduler
   include Sidekiq::Worker
 
@@ -12,7 +13,7 @@ class Scheduler::CollectionItemCleanupScheduler
 
   def perform
     CollectionItem
-      .where(state: [:rejected, :revoked])
+      .where(state: :rejected)
       .where(updated_at: ...(RETENTION_PERIOD.ago))
       .destroy_all
   end

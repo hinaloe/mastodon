@@ -23,7 +23,7 @@ class ActivityPub::Activity::FeatureRequest < ActivityPub::Activity
 
       if collection_item&.revoked?
         # Unlike upstream, which fails on repeated requests, an inclusion
-        # that was revoked stays revoked until the record is cleaned up
+        # that was revoked stays revoked
         # (see `Scheduler::CollectionItemCleanupScheduler`)
         reject_request!(collection_item)
       elsif AccountPolicy.new(@account, @featured_account).feature?
