@@ -42,6 +42,9 @@ class Quote < ApplicationRecord
   # The approval URI is only stored once it has been verified, so that an
   # unverified post cannot claim somebody else's authorization
   def accept!(approval_uri: nil)
+    # A quote of a local post its author revoked stays revoked
+    return false if revoked? && quoted_account&.local?
+
     if approval_uri.present?
       update!(state: :accepted, approval_uri: approval_uri)
     else

@@ -267,6 +267,60 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
       end
     end
 
+    context 'when the quote has already been accepted' do
+      let(:quote_policy) { public_policy }
+      let(:request_uri) { 'https://example.com/missing-ui/again' }
+      let!(:status) { Fabricate(:status, account: sender, uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: quoted_post, state: :accepted, activity_uri: 'https://example.com/missing-ui')) }
+
+      before { allow(DistributionWorker).to receive(:perform_async) }
+
+      it 'sends the Accept activity again, answering the new request' do
+        subject.perform
+
+        expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(sent_activity_of_type('Accept'), recipient.id, sender.inbox_url)
+      end
+
+      it 'neither updates the quote nor distributes the quoting post again' do
+        expect { subject.perform }
+          .to_not(change { status.quote.reload.updated_at })
+
+        expect(status.quote.activity_uri).to eq 'https://example.com/missing-ui'
+        expect(DistributionWorker).to_not have_received(:perform_async)
+      end
+    end
+
+    context 'when the policy refuses a quote which has been accepted before' do
+      let!(:status) { Fabricate(:status, account: sender, uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: quoted_post, state: :accepted)) }
+
+      before do
+        sender.update!(protocol: :activitypub)
+        stub_request(:post, sender.inbox_url).to_return(status: 200)
+        allow(ActivityPub::DeliveryWorker).to receive(:push_bulk).and_call_original
+      end
+
+      it 'revokes the quote, deletes its authorization and sends a Reject activity' do
+        subject.perform
+
+        expect(status.quote.reload).to be_revoked
+        expect(ActivityPub::DeliveryWorker).to have_received(:push_bulk).with([sender.inbox_url])
+        expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(sent_activity_of_type('Reject'), recipient.id, sender.inbox_url)
+      end
+    end
+
+    context 'when the server reused the id of the request of another quote' do
+      let(:quote_policy) { public_policy }
+      let!(:status) { a_remote_quoting_post }
+      let!(:other_quote) { Fabricate(:quote, quoted_status: Fabricate(:status, account: recipient, quote_approval_policy: public_policy), state: :accepted, activity_uri: request_uri) }
+
+      it 'accepts the quote without taking over the id' do
+        expect { subject.perform }.to_not raise_error
+
+        expect(status.quote.reload).to have_attributes(state: 'accepted', activity_uri: nil)
+        expect(other_quote.reload.activity_uri).to eq request_uri
+        expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(sent_activity_of_type('Accept'), recipient.id, sender.inbox_url)
+      end
+    end
+
     context 'when only followers can quote the local status' do
       let(:quote_policy) { followers_policy }
       let!(:status) { a_remote_quoting_post }

@@ -8,8 +8,10 @@ class ActivityPub::QuoteRequestSerializer < ActivityPub::Serializer
   attributes :id, :type, :actor, :instrument
   attribute :virtual_object, key: :object
 
+  # The id of the request being answered, which may not have been recorded,
+  # e.g. when it is a duplicate of a request already answered
   def id
-    object.activity_uri
+    instance_options[:activity_uri] || object.activity_uri
   end
 
   def type
