@@ -30,6 +30,8 @@ module ContextHelper
     # replies to local posts) to other servers
     indexable: { 'toot' => 'http://joinmastodon.org/ns#', 'indexable' => 'toot:indexable' },
     memorial: { 'toot' => 'http://joinmastodon.org/ns#', 'memorial' => 'toot:memorial' },
+    # Inline equivalent of the FEP-2c59 context (https://purl.archive.org/socialweb/webfinger)
+    webfinger: { 'webfinger' => { '@id' => 'https://purl.archive.org/socialweb/webfinger#webfinger', '@type' => 'http://www.w3.org/2001/XMLSchema#string' } },
     attribution_domains: { 'toot' => 'http://joinmastodon.org/ns#', 'attributionDomains' => { '@id' => 'toot:attributionDomains', '@container' => '@set' } },
     profile_settings: {
       'toot' => 'http://joinmastodon.org/ns#',

@@ -31,6 +31,18 @@ RSpec.describe Settings::ProfilesController, type: :controller do
     end
   end
 
+  describe 'PUT #update with search indexing consent and image descriptions' do
+    it 'updates them' do
+      allow(ActivityPub::UpdateDistributionWorker).to receive(:perform_async)
+      put :update, params: { account: { indexable: '1', avatar_description: 'A cat', header_description: 'A field' } }
+
+      account.reload
+      expect(account.indexable).to be true
+      expect(account.avatar_description).to eq 'A cat'
+      expect(account.header_description).to eq 'A field'
+    end
+  end
+
   describe 'PUT #update with new profile image' do
     it 'updates profile image' do
       allow(ActivityPub::UpdateDistributionWorker).to receive(:perform_async)

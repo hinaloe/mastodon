@@ -41,7 +41,9 @@ en:
         email: You will be sent a confirmation e-mail
         fields: You can have up to 4 items displayed as a table on your profile
         header: PNG, GIF, WebP or JPG. At most %{size}. Will be downscaled to %{dimensions}px
+        image_description: Describes the image for people who cannot see it, and is sent to other servers
         inbox_url: Copy the URL from the frontpage of the relay you want to use
+        indexable: Your public posts may appear in search results on Mastodon. People who have interacted with your posts may be able to search them regardless.
         irreversible: Filtered posts will disappear irreversibly, even if filter is later removed
         locale: The language of the user interface, e-mails and push notifications
         locked: Manually control who can follow you by approving follow requests
@@ -126,6 +128,7 @@ en:
       defaults:
         autofollow: Invite to follow your account
         avatar: Avatar
+        avatar_description: Avatar description
         bot: This is a bot account
         chosen_languages: Filter languages
         confirm_new_password: Confirm new password
@@ -139,8 +142,10 @@ en:
         expires_in: Expire after
         fields: Profile metadata
         header: Header
+        header_description: Header description
         honeypot: "%{label} (do not fill in)"
         inbox_url: URL of the relay inbox
+        indexable: Include public posts in search results
         irreversible: Drop instead of hide
         locale: Interface language
         locked: Require follow requests

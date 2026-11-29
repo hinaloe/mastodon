@@ -7,19 +7,21 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
   context :security
 
   context_extensions :manually_approves_followers, :featured, :also_known_as,
-                     :moved_to, :property_value, :discoverable, :olm, :suspended
+                     :moved_to, :property_value, :discoverable, :olm, :suspended,
+                     :indexable, :memorial, :webfinger
 
   attributes :id, :type, :following, :followers,
              :inbox, :outbox, :featured, :featured_tags,
              :preferred_username, :name, :summary,
              :url, :manually_approves_followers,
-             :discoverable, :published
+             :discoverable, :indexable, :published, :memorial
 
   has_one :public_key, serializer: ActivityPub::PublicKeySerializer
 
   has_many :virtual_tags, key: :tag
   has_many :virtual_attachments, key: :attachment
 
+  attribute :webfinger, unless: :instance_actor?
   attribute :devices, unless: :instance_actor?
   attribute :moved_to, if: :moved?
   attribute :also_known_as, if: :also_known_as?
@@ -98,6 +100,16 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
     object.suspended? ? false : (object.discoverable || false)
   end
 
+  def indexable
+    object.suspended? ? false : (object.indexable || false)
+  end
+
+  # FEP-2c59: the account's WebFinger address, which newer servers use instead
+  # of guessing it from the preferred username and the host of the actor
+  def webfinger
+    "acct:#{object.local_username_and_domain}"
+  end
+
   def name
     object.suspended? ? '' : object.display_name
   end
@@ -107,11 +119,21 @@ class ActivityPub::ActorSerializer < ActivityPub::Serializer
   end
 
   def icon
-    object.avatar
+    ImageWithDescription.new(object.avatar, object.avatar_description)
   end
 
   def image
-    object.header
+    ImageWithDescription.new(object.header, object.header_description)
+  end
+
+  # Wraps an avatar or a header with its description, for ImageSerializer
+  class ImageWithDescription < SimpleDelegator
+    attr_reader :description
+
+    def initialize(attachment, description)
+      super(attachment)
+      @description = description
+    end
   end
 
   def public_key
