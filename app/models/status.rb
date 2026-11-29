@@ -134,6 +134,26 @@ class Status < ApplicationRecord
                    ],
                    thread: { account: :account_stat }
 
+  # Quotes are not part of the cached associations, as the quoted post would
+  # otherwise be frozen into the cache of the quoting post; they are loaded
+  # separately with `preload_quotes`.
+  QUOTE_ASSOCIATIONS = {
+    quote: {
+      quoted_status: [
+        :application,
+        :media_attachments,
+        :conversation,
+        :status_stat,
+        :tags,
+        :preview_cards,
+        :preloadable_poll,
+        :quote,
+        { account: [:account_stat, :user] },
+        { active_mentions: { account: :account_stat } },
+      ],
+    },
+  }.freeze
+
   delegate :domain, to: :account, prefix: true
 
   REAL_TIME_WINDOW = 6.hours
@@ -362,6 +382,16 @@ class Status < ApplicationRecord
 
     def pins_map(status_ids, account_id)
       StatusPin.select('status_id').where(status_id: status_ids).where(account_id: account_id).each_with_object({}) { |p, h| h[p.status_id] = true }
+    end
+
+    # Loads the quotes of the given posts and of the posts they reblog, and the
+    # quoted posts, discarding any quote coming from the cache
+    def preload_quotes(statuses)
+      records = statuses.compact.flat_map { |status| [status, status.reblog] }.compact.uniq
+      return if records.empty?
+
+      records.each { |status| status.association(:quote).reset }
+      ActiveRecord::Associations::Preloader.new(records: records, associations: QUOTE_ASSOCIATIONS).call
     end
 
     def reload_stale_associations!(cached_items)
