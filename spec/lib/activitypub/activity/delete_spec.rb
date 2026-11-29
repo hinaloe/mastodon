@@ -131,6 +131,42 @@ RSpec.describe ActivityPub::Activity::Delete do
       end
     end
 
+    context 'when the quoting post has been soft-deleted' do
+      let(:object_json) { quote.approval_uri }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      before do
+        quoting_status.discard
+      end
+
+      it 'revokes the quote without distributing or forwarding the post' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+
+        expect(quote.approval_uri).to be_nil
+        expect(DistributionWorker.jobs).to be_empty
+        expect(ActivityPub::LowPriorityDeliveryWorker.jobs).to be_empty
+      end
+    end
+
+    context 'when another post claimed the same authorization' do
+      let(:object_json) { quote.approval_uri }
+      let(:claiming_status) { Fabricate(:status, account: Fabricate(:account, domain: 'mallory.example.com')) }
+      let!(:claiming_quote) { Fabricate(:quote, approval_uri: nil, state: :pending, status: claiming_status, quoted_status: quoted_status) }
+
+      it 'revokes the quote which was given the authorization' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+          .and(not_change { claiming_quote.reload.state })
+      end
+    end
+
     context 'when the quote was never accepted' do
       let!(:quote) { Fabricate(:quote, approval_uri: nil, state: :pending, status: quoting_status, quoted_status: quoted_status) }
       let(:object_json) { 'https://example.com/approvals/1234' }

@@ -66,12 +66,21 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
     @quote = Quote.find_by(approval_uri: object_uri, quoted_account: @account, state: [:pending, :accepted])
     return if @quote.nil?
 
-    forwarder = ActivityPub::Forwarder.new(@account, @json, @quote.status)
-    forwarder.forward! if forwarder.forwardable?
+    # The quoting post may have been soft-deleted, which hides it from the
+    # default scope, but the quote must still be revoked in case it is restored
+    quoting_status = @quote.status || Status.with_discarded.find_by(id: @quote.status_id)
+    return if quoting_status.nil?
+
+    @quote.status = quoting_status
+
+    unless quoting_status.discarded?
+      forwarder = ActivityPub::Forwarder.new(@account, @json, quoting_status)
+      forwarder.forward! if forwarder.forwardable?
+    end
 
     @quote.reject!
 
-    DistributionWorker.perform_async(@quote.status_id, { 'update' => true })
+    DistributionWorker.perform_async(@quote.status_id, { 'update' => true }) unless quoting_status.discarded?
   end
 
   def delete_now!
