@@ -80,7 +80,7 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
 
     @quote.reject!
 
-    DistributionWorker.perform_async(@quote.status_id, { 'update' => true }) unless quoting_status.discarded?
+    DistributionWorker.perform_async(@quote.status_id, { 'update' => true, 'skip_notifications' => true }) unless quoting_status.discarded?
   end
 
   def delete_now!

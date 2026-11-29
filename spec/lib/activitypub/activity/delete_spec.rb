@@ -100,6 +100,16 @@ RSpec.describe ActivityPub::Activity::Delete do
         expect(quote.reload.approval_uri).to be_nil
         expect(quoting_status.reload).to_not be_nil
       end
+
+      it 'distributes the quoting post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          subject.perform
+
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(quoting_status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
     end
 
     context 'when inlined' do

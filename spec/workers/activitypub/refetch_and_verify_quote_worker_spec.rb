@@ -29,6 +29,24 @@ RSpec.describe ActivityPub::RefetchAndVerifyQuoteWorker do
       end
     end
 
+    context 'when the state of the quote changes' do
+      let(:service) { instance_double(ActivityPub::VerifyQuoteService) }
+
+      before do
+        allow(service).to receive(:call) { |quote, *| quote.accept! }
+      end
+
+      it 'distributes the quoting post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          worker.perform(quote.id, url, { 'approval_uri' => approval_uri })
+
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
+    end
+
     it 'returns nil for non-existent record' do
       result = worker.perform(123_123_123, url)
 

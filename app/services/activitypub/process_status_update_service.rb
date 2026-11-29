@@ -41,6 +41,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
 
   def handle_explicit_update!
     last_edit_date = @status.edited_at.presence || @status.created_at
+    previous_quote_state = @status.quote&.state
 
     # Only allow processing one create/update per status at a time
     with_lock("create:#{@uri}") do
@@ -58,7 +59,11 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
       fetch_and_verify_quote!(@quote, @quote_approval_uri, @status_parser.quote_uri) if @quote.present?
       queue_poll_notifications!
 
-      next unless significant_changes?
+      unless significant_changes?
+        # Approval changes are not edits, so do not notify of them
+        broadcast_updates!(skip_notifications: true) if @status.quote&.state != previous_quote_state
+        next
+      end
 
       reset_preview_card!
       broadcast_updates!
@@ -68,6 +73,8 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
   end
 
   def handle_implicit_update!
+    previous_quote_state = @status.quote&.state
+
     with_lock("create:#{@uri}") do
       update_poll!(allow_significant_changes: false)
       queue_poll_notifications!
@@ -75,7 +82,8 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
       update_counts!
     end
 
-    broadcast_updates! if @status.quote&.state_previously_changed?
+    # Approval changes are not edits, so do not notify of them
+    broadcast_updates!(skip_notifications: true) if @status.quote&.state != previous_quote_state
   end
 
   def update_media_attachments!
@@ -384,8 +392,11 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     LinkCrawlWorker.perform_in(rand(1..59).seconds, @status.id)
   end
 
-  def broadcast_updates!
-    ::DistributionWorker.perform_async(@status.id, { 'update' => true })
+  def broadcast_updates!(skip_notifications: false)
+    options = { 'update' => true }
+    options['skip_notifications'] = true if skip_notifications
+
+    ::DistributionWorker.perform_async(@status.id, options)
   end
 
   def update_counts!

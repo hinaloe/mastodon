@@ -7,6 +7,7 @@ class FanOutOnWriteService < BaseService
   # @param [Status] status
   # @param [Hash] options
   # @option options [Boolean] update
+  # @option options [Boolean] skip_notifications Do not notify the accounts who boosted the post of an update
   # @option options [Array<Integer>] silenced_account_ids
   def call(status, options = {})
     @status    = status
@@ -38,7 +39,7 @@ class FanOutOnWriteService < BaseService
   def fan_out_to_local_recipients!
     deliver_to_self!
     notify_mentioned_accounts!
-    notify_about_update! if update?
+    notify_about_update! if update? && !@options[:skip_notifications]
 
     case @status.visibility.to_sym
     when :public, :unlisted, :private

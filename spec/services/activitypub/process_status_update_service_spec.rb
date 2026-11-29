@@ -627,6 +627,34 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
 
         expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
       end
+
+      it 'distributes the post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          subject.call(status, json)
+
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
+    end
+
+    context 'when an unverified quote adds an approval link through an explicit update without other changes' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: nil) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:payload) { super().merge(content: 'Hello world') }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'distributes the post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          subject.call(status, json)
+
+          expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
     end
 
     context 'when an unverified quote adds an approval link through an explicit update' do
