@@ -2,7 +2,9 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import { connect } from 'react-redux';
+import { createSelector } from 'reselect';
 import { OrderedSet } from 'immutable';
+import { fetchAccount } from 'mastodon/actions/accounts';
 import { injectIntl, defineMessages, FormattedMessage } from 'react-intl';
 import Button from 'mastodon/components/button';
 import Toggle from 'react-toggle';
@@ -14,21 +16,40 @@ const messages = defineMessages({
 // Besides the server of the reported account, the report can be forwarded to
 // the servers of the people the reported posts reply to, as upstream does
 // since Mastodon 4.2
-const mapStateToProps = (state, { domain, statusIds }) => {
-  if (!domain) {
-    return { availableDomains: OrderedSet() };
-  }
-
-  const repliedToDomains = statusIds
-    .map(statusId => state.getIn(['statuses', statusId, 'in_reply_to_account_id']))
+const getRepliedToAccountIds = createSelector(
+  [(state) => state.get('statuses'), (_, statusIds) => statusIds],
+  (statuses, statusIds) => statusIds
+    .map(statusId => statuses.getIn([statusId, 'in_reply_to_account_id']))
     .filter(accountId => !!accountId)
-    .map(accountId => state.getIn(['accounts', accountId, 'acct'], '').split('@')[1])
-    .filter(repliedToDomain => !!repliedToDomain);
+    .toOrderedSet(),
+);
 
-  return { availableDomains: OrderedSet([domain]).union(repliedToDomains) };
+const makeMapStateToProps = () => {
+  const getAvailableDomains = createSelector(
+    [(state) => state.get('accounts'), (_, accountIds) => accountIds, (_, __, domain) => domain],
+    (accounts, accountIds, domain) => {
+      if (!domain) {
+        return OrderedSet();
+      }
+
+      return OrderedSet([domain]).union(accountIds
+        .map(accountId => accounts.getIn([accountId, 'acct'], '').split('@')[1])
+        .filter(repliedToDomain => !!repliedToDomain));
+    },
+  );
+
+  return (state, { domain, statusIds }) => {
+    const repliedToAccountIds = getRepliedToAccountIds(state, statusIds);
+
+    return {
+      repliedToAccountIds,
+      availableDomains: getAvailableDomains(state, repliedToAccountIds, domain),
+      missingAccountIds: repliedToAccountIds.filter(accountId => !state.hasIn(['accounts', accountId])),
+    };
+  };
 };
 
-export default @connect(mapStateToProps)
+export default @connect(makeMapStateToProps)
 @injectIntl
 class Comment extends React.PureComponent {
 
@@ -42,15 +63,25 @@ class Comment extends React.PureComponent {
     domain: PropTypes.string,
     statusIds: ImmutablePropTypes.orderedSet.isRequired,
     availableDomains: ImmutablePropTypes.orderedSet.isRequired,
+    missingAccountIds: ImmutablePropTypes.orderedSet.isRequired,
     selectedDomains: ImmutablePropTypes.orderedSet.isRequired,
     onToggleDomain: PropTypes.func.isRequired,
+    dispatch: PropTypes.func.isRequired,
   };
 
   componentDidMount () {
+    const { availableDomains, missingAccountIds, onToggleDomain, dispatch } = this.props;
+
+    // Pre-select the known domains, and load the replied-to accounts we do
+    // not have yet, whose domains are pre-selected once they arrive
+    availableDomains.forEach(domain => onToggleDomain(domain, true));
+    missingAccountIds.forEach(accountId => dispatch(fetchAccount(accountId)));
+  }
+
+  componentDidUpdate (prevProps) {
     const { availableDomains, onToggleDomain } = this.props;
 
-    // Pre-select the known domains
-    availableDomains.forEach(domain => onToggleDomain(domain, true));
+    availableDomains.subtract(prevProps.availableDomains).forEach(domain => onToggleDomain(domain, true));
   }
 
   handleClick = () => {
