@@ -96,5 +96,35 @@ RSpec.describe ActivityPub::Activity::Update do
         expect(status.edited_at).to be_nil
       end
     end
+
+    context 'with an edited Note' do
+      let!(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor') }
+      let!(:status) { Fabricate(:status, account: sender, text: 'Hello world', uri: 'https://example.com/statuses/1', created_at: 1.hour.ago) }
+
+      let(:json) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Update',
+          actor: ActivityPub::TagManager.instance.uri_for(sender),
+          signature: { type: 'RsaSignature2017', signatureValue: 'foo' },
+          object: {
+            type: 'Note',
+            id: ActivityPub::TagManager.instance.uri_for(status),
+            content: 'Hello universe',
+            updated: Time.now.utc.iso8601,
+          },
+        }.with_indifferent_access
+      end
+
+      before do
+        allow(ActivityPub::Forwarder).to receive(:new).and_call_original
+        subject.perform
+      end
+
+      it 'forwards the signed Update activity rather than its object' do
+        expect(ActivityPub::Forwarder).to have_received(:new).with(sender, hash_including('type' => 'Update', 'signature' => anything), status)
+      end
+    end
   end
 end

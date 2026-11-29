@@ -5,10 +5,13 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
   include Redisable
   include Lockable
 
-  def call(status, json, request_id: nil)
+  # @param activity_json [Hash] The Update activity, which is what gets
+  #   forwarded, since the signature covers the activity and not the object
+  def call(status, json, request_id: nil, activity_json: nil)
     raise ArgumentError, 'Status has unsaved changes' if status.changed?
 
     @json                      = json
+    @activity_json             = activity_json
     @status_parser             = ActivityPub::Parser::StatusParser.new(@json)
     @uri                       = @status_parser.uri
     @status                    = status
@@ -315,6 +318,6 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
   end
 
   def forwarder
-    @forwarder ||= ActivityPub::Forwarder.new(@account, @json, @status)
+    @forwarder ||= ActivityPub::Forwarder.new(@account, @activity_json || @json, @status)
   end
 end
