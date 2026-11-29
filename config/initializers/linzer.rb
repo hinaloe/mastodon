@@ -3,8 +3,9 @@
 # RFC 9421 (HTTP Message Signatures) support, backported from Mastodon 5.0.
 #
 # Incoming requests are wrapped through ActionDispatch::Request#rack_request,
-# which linzer's Rack adapter handles (it only uses Rack::Request helpers that
-# Rack 2.2 also has: #url, #request_method, #authority, #fullpath, #get_header).
+# which linzer's Rack adapter handles. The helpers it uses (#url,
+# #request_method, #authority, #path_info, #fullpath, #query_string, #scheme,
+# #params, #env, #get_header) all exist in Rack 2.2 as well.
 #
 # Outgoing requests are signed by wrapping a throwaway HTTP::Request with the
 # http gem adapter, rather than through linzer's HTTP::Feature as upstream

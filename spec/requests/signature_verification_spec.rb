@@ -399,6 +399,19 @@ RSpec.describe 'signature verification concern' do
         expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => nil, 'error' => 'Signed request date outside acceptable time window')
       end
 
+      it 'rejects a signature past its expires parameter without fetching the key again', :aggregate_failures do
+        get_signed(rfc9421_headers(method: 'GET', target_uri: target_uri, created: 10.minutes.ago.to_i, expires: 1.minute.ago.to_i))
+
+        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => nil, 'error' => 'Signed request date outside acceptable time window')
+        expect(a_request(:get, 'https://remote.domain/users/bob')).to_not have_been_made
+      end
+
+      it 'rejects a non-integer expires parameter', :aggregate_failures do
+        get_signed(rfc9421_headers(method: 'GET', target_uri: target_uri, expires: '"never"'))
+
+        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => nil, 'error' => 'Invalid expires parameter')
+      end
+
       it 'rejects a signature created in the future', :aggregate_failures do
         get_signed(rfc9421_headers(method: 'GET', target_uri: target_uri, created: 2.hours.from_now.to_i))
 
@@ -477,6 +490,50 @@ RSpec.describe 'signature verification concern' do
 
         expect(response).to have_http_status(401)
         expect(response.body).to start_with 'Error parsing signature parameters'
+      end
+
+      it 'returns 401 for a Signature value that is not a byte sequence', :aggregate_failures do
+        get '/activitypub/signature_required', headers: {
+          'Host' => 'www.example.com',
+          'Signature-Input' => "sig1=(\"@method\" \"@target-uri\");created=#{Time.now.to_i};keyid=\"#{key_id}\"",
+          'Signature' => 'sig1=1',
+        }
+
+        expect(response).to have_http_status(401)
+        expect(response.body).to start_with 'Error parsing signature parameters'
+      end
+
+      it 'returns 401 for a covered component that is not a string', :aggregate_failures do
+        get '/activitypub/signature_required', headers: {
+          'Host' => 'www.example.com',
+          'Signature-Input' => "sig1=(\"@method\" \"@target-uri\" 1);created=#{Time.now.to_i};keyid=\"#{key_id}\"",
+          'Signature' => 'sig1=:AAAA:',
+        }
+
+        expect(response).to have_http_status(401)
+        expect(response.body).to start_with 'Error parsing signature parameters'
+      end
+
+      it 'returns 401 for a covered header that linzer cannot serialize', :aggregate_failures do
+        stub_request(:get, 'https://remote.domain/users/bob').to_return(status: 404)
+
+        get '/activitypub/signature_required', headers: {
+          'Host' => 'www.example.com',
+          'Signature-Input' => "sig1=(\"@method\" \"@target-uri\" \"x-absent\";bs);created=#{Time.now.to_i};keyid=\"#{key_id}\"",
+          'Signature' => 'sig1=:AAAA:',
+        }
+
+        expect(response).to have_http_status(401)
+      end
+
+      it 'treats Signature-Input without Signature as unsigned', :aggregate_failures do
+        get '/activitypub/signature_required', headers: {
+          'Host' => 'www.example.com',
+          'Signature-Input' => "sig1=(\"@method\" \"@target-uri\");created=#{Time.now.to_i};keyid=\"#{key_id}\"",
+        }
+
+        expect(response).to have_http_status(401)
+        expect(response.body).to eq 'Request not signed'
       end
 
       it 'returns 401 for a Signature header in draft format', :aggregate_failures do

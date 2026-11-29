@@ -126,7 +126,7 @@ module SignatureVerification
 
     raise SignatureVerificationError, "Incompatible request signature. #{missing_parameters.to_sentence} are required" if missing_parameters
     raise SignatureVerificationError, "Unsupported signature algorithm (only #{HttpMessageSignature::SUPPORTED_ALGORITHM} is supported)" unless signature.algorithm_supported?
-    raise SignatureVerificationError, 'Signed request date outside acceptable time window' unless within_time_window?(signature.created_time, signature.expires_time)
+    raise SignatureVerificationError, 'Signed request date outside acceptable time window' unless within_time_window?(signature.created_time, signature.expires_time) && !signature.expired?
 
     signature.verify_signature_strength!
     signature.verify_body_digest!

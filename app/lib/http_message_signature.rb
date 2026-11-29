@@ -24,7 +24,13 @@ class HttpMessageSignature
       'signature' => request.headers['Signature'],
     })
     @message = Linzer::Message.new(request.rack_request)
-  rescue Linzer::Error, Starry::ParseError, EncodingError, ArgumentError => e
+
+    raise SignatureVerificationError, 'Error parsing signature parameters: covered components must be strings' unless components.all?(String)
+  rescue SignatureVerificationError
+    raise
+  rescue => e
+    # linzer raises more than Linzer::Error on malformed structured fields
+    # (e.g. NoMethodError for a Signature value that is not a byte sequence)
     raise SignatureVerificationError, "Error parsing signature parameters: #{e.message}"
   end
 
@@ -57,6 +63,12 @@ class HttpMessageSignature
     Time.at(expires).utc
   end
 
+  # linzer rejects a signature past its expires parameter without any clock
+  # skew margin, so check it up front rather than after a key refresh
+  def expired?
+    expires_time.present? && expires_time <= Time.now.utc
+  end
+
   def verify_signature_strength!
     raise SignatureVerificationError, 'Mastodon requires the @method and @target-uri derived components to be signed' unless REQUIRED_COMPONENTS.all? { |component| components.include?(component) }
     raise SignatureVerificationError, 'Mastodon requires the Content-Digest header to be signed when doing a POST request' if (@request.post? || request_body.present?) && !signed_headers.include?('content-digest')
@@ -70,7 +82,7 @@ class HttpMessageSignature
     raise SignatureVerificationError, "Mastodon only supports SHA-256 in Content-Digest header. Offered algorithms: #{digests.keys.join(', ')}" unless digests.key?('sha-256')
 
     digest = digests['sha-256'].value
-    raise MalformedHeaderError, 'Content-Digest could not be parsed. Its SHA-256 value is not a byte sequence.' unless digest.is_a?(String)
+    raise MalformedHeaderError, 'Content-Digest could not be parsed. Its SHA-256 value is not a byte sequence or string.' unless digest.is_a?(String)
 
     received_digest = Base64.strict_encode64(digest)
     return if body_digest == received_digest
@@ -84,7 +96,10 @@ class HttpMessageSignature
     key = Linzer::RSA::Key.new(account.keypair.public_key, digest: 'SHA256')
 
     Linzer.verify(key, @message, @signature)
-  rescue Linzer::Error, Starry::ParseError, OpenSSL::PKey::PKeyError
+  rescue => e
+    # Besides Linzer::VerifyError, linzer can raise e.g. NoMethodError while
+    # building the signature base from unusual covered components
+    Rails.logger.debug { "RFC 9421 verification failed: #{e.class}: #{e.message}" }
     false
   end
 
