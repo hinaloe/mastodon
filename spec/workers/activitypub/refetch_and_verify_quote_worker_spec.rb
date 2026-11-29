@@ -47,6 +47,16 @@ RSpec.describe ActivityPub::RefetchAndVerifyQuoteWorker do
       end
     end
 
+    context 'when the quoting post has been soft-deleted' do
+      before { status.discard }
+
+      it 'does not verify the quote' do
+        expect(worker.perform(quote.id, url, { 'approval_uri' => approval_uri })).to be(true)
+
+        expect(service).to_not have_received(:call)
+      end
+    end
+
     it 'returns nil for non-existent record' do
       result = worker.perform(123_123_123, url)
 

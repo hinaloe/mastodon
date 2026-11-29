@@ -9,6 +9,10 @@ class ActivityPub::RefetchAndVerifyQuoteWorker
 
   def perform(quote_id, quoted_uri, options = {})
     quote = Quote.find(quote_id)
+
+    # The quoting post may have been soft-deleted since, leaving nothing to show
+    return true if quote.status.nil?
+
     ActivityPub::VerifyQuoteService.new.call(quote, options['approval_uri'], fetchable_quoted_uri: quoted_uri, request_id: options['request_id'])
     ::DistributionWorker.perform_async(quote.status_id, { 'update' => true, 'skip_notifications' => true }) if quote.state_previously_changed?
   rescue ActiveRecord::RecordNotFound
