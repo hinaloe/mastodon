@@ -43,7 +43,15 @@ class ActivityPub::VerifyQuoteService < BaseService
 
     fetch_quoted_post_if_needed!(fetchable_quoted_uri)
     return if quote.quoted_account&.local?
-    return if fast_track_approval! || @approval_uri.blank?
+    return if fast_track_approval!
+
+    if @approval_uri.blank?
+      # Quotes without authorization (e.g. self-quotes, or Misskey-style
+      # quotes) still need the quoted post, so retry if it could not be fetched
+      raise @fetching_error if @quote.quoted_status.nil? && @fetching_error
+
+      return
+    end
 
     @json = fetch_approval_object(@approval_uri, prefetched_body: prefetched_approval)
     return quote.reject! if @json.nil?

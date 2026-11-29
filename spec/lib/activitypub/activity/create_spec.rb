@@ -1226,6 +1226,31 @@ RSpec.describe ActivityPub::Activity::Create do
       end
     end
 
+    context 'with a quote without authorization of a post whose server cannot be reached' do
+      let(:unknown_post_uri) { 'https://quoted.example.com/statuses/unknown' }
+      let(:object_json) { note(_misskey_quote: unknown_post_uri) }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      before do
+        stub_request(:get, unknown_post_uri).to_raise(HTTP::ConnectionError)
+      end
+
+      it 'creates and distributes the status and schedules the fetch for later' do
+        expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+        status = sender.statuses.first
+        expect(status.quote).to have_attributes(quoted_status: nil, state: 'pending', legacy: true)
+        expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+        expect(ActivityPub::RefetchAndVerifyQuoteWorker).to have_enqueued_sidekiq_job(status.quote.id, unknown_post_uri, { 'request_id' => nil, 'approval_uri' => nil })
+      end
+    end
+
     context 'with quotes that cannot be fetched at all' do
       around do |example|
         Sidekiq::Testing.fake! do
@@ -1295,6 +1320,13 @@ RSpec.describe ActivityPub::Activity::Create do
     context 'with a chain of quotes deeper than the synchronous limit' do
       let(:object_json) { note(quote: 'https://quoted.example.com/statuses/chain-0') }
 
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
       before do
         stub_request(:get, quoted_account.uri).to_return(status: 404)
 
@@ -1314,12 +1346,15 @@ RSpec.describe ActivityPub::Activity::Create do
         end
       end
 
-      it 'stops fetching quoted posts synchronously' do
+      it 'stops fetching quoted posts synchronously and schedules the rest for later' do
         subject.perform
 
         expect(a_request(:get, 'https://quoted.example.com/statuses/chain-2')).to have_been_made.once
         expect(a_request(:get, 'https://quoted.example.com/statuses/chain-3')).to_not have_been_made
-        expect(Status.find_by(uri: 'https://quoted.example.com/statuses/chain-2').quote).to have_attributes(quoted_status: nil, state: 'pending')
+
+        quote = Status.find_by(uri: 'https://quoted.example.com/statuses/chain-2').quote
+        expect(quote).to have_attributes(quoted_status: nil, state: 'pending')
+        expect(ActivityPub::RefetchAndVerifyQuoteWorker).to have_enqueued_sidekiq_job(quote.id, 'https://quoted.example.com/statuses/chain-3', hash_including('approval_uri' => nil))
       end
     end
   end

@@ -324,6 +324,22 @@ RSpec.describe ActivityPub::VerifyQuoteService, type: :service do
         end
       end
 
+      context 'when the quoted post cannot be fetched because of a temporary error' do
+        let(:quoted_status) { nil }
+
+        before do
+          stub_request(:get, 'https://b.example.com/unknown-quoted')
+            .to_raise(HTTP::ConnectionError)
+        end
+
+        it 'raises the error so that it can be retried' do
+          expect { subject.call(quote, approval_uri_arg, fetchable_quoted_uri: 'https://b.example.com/unknown-quoted') }
+            .to raise_error(HTTP::ConnectionError)
+
+          expect(quote.reload.state).to eq 'pending'
+        end
+      end
+
       context 'when the account is mentioned by the quoted post' do
         before do
           quoted_status.mentions << Mention.new(account: account)
