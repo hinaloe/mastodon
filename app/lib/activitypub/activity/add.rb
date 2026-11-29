@@ -33,7 +33,9 @@ class ActivityPub::Activity::Add < ActivityPub::Activity
   def add_collection
     if @object.is_a?(Hash)
       ActivityPub::ProcessFeaturedCollectionService.new.call(@account, @object, request_id: @options[:request_id])
-    else
+    elsif !non_matching_uri_hosts?(@account.uri, object_uri)
+      # Collections are served by the server of their author, so do not let
+      # it make this server fetch documents from others
       ActivityPub::FetchRemoteFeaturedCollectionService.new.call(object_uri, request_id: @options[:request_id])
     end
   end

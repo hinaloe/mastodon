@@ -26,7 +26,7 @@ class ActivityPub::VerifyFeaturedItemService
     account ||= ActivityPub::FetchRemoteAccountService.new.call(@collection_item.object_uri, request_id:)
     return if account.blank? || account.local?
 
-    @collection_item.update!(account:, approval_uri:, state: :accepted)
+    @collection_item.update!(account:, approval_uri:, state: :accepted, approval_last_verified_at: Time.now.utc)
   end
 
   private

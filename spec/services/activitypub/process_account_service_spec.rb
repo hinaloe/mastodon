@@ -62,6 +62,13 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
       expect(account.feature_policy_for_account(Fabricate(:account))).to eq :manual
     end
 
+    it 'fetches the featured collections at most once in a while' do
+      subject.call('alice', 'foo.test', payload)
+      described_class.new.call('alice', 'foo.test', payload)
+
+      expect(a_request(:get, 'https://foo.test/collections')).to have_been_made.once
+    end
+
     context 'without them' do
       let(:payload) { super().except(:featuredCollections, :interactionPolicy) }
 

@@ -9,6 +9,7 @@ class ActivityPub::ProcessAccountService < BaseService
   MAX_PROFILE_FIELDS = 50
   SUBDOMAINS_RATELIMIT = 10
   DISCOVERIES_PER_REQUEST = 400
+  FEATURED_COLLECTIONS_SYNC_INTERVAL = 6.hours
 
   VALID_URI_SCHEMES = %w(http https).freeze
 
@@ -196,7 +197,12 @@ class ActivityPub::ProcessAccountService < BaseService
     ActivityPub::SynchronizeFeaturedCollectionWorker.perform_async(@account.id, { 'request_id' => @options[:request_id] })
   end
 
+  # Unlike upstream, synchronize the collections of an account at most once
+  # per `FEATURED_COLLECTIONS_SYNC_INTERVAL`, since each of them may require
+  # fetching many items and authorizations
   def check_featured_collections_collection!
+    return unless redis.set("featured_collections_sync:#{@account.id}", '1', nx: true, ex: FEATURED_COLLECTIONS_SYNC_INTERVAL.to_i)
+
     ActivityPub::SynchronizeFeaturedCollectionsCollectionWorker.perform_async(@account.id, @options[:request_id])
   end
 

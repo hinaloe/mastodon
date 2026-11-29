@@ -48,6 +48,7 @@ RSpec.describe ActivityPub::VerifyFeaturedItemService do
         expect(collection_item.account_id).to eq featured_account.id
         expect(collection_item).to be_accepted
         expect(collection_item.approval_uri).to eq approval_uri
+        expect(collection_item.approval_last_verified_at).to be_within(1.minute).of(Time.now.utc)
       end
     end
 

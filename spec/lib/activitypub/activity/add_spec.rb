@@ -137,6 +137,17 @@ RSpec.describe ActivityPub::Activity::Add do
       it 'fetches and stores the collection' do
         expect { subject.perform }.to change(account.collections, :count).by(1)
       end
+
+      context 'when the collection is on another server' do
+        let(:activity_json) { super().merge('object' => 'https://other.example.com/featured_collections/1') }
+
+        before { stub_request(:get, 'https://other.example.com/featured_collections/1') }
+
+        it 'does not fetch it' do
+          expect { subject.perform }.to_not change(Collection, :count)
+          expect(a_request(:get, 'https://other.example.com/featured_collections/1')).to_not have_been_made
+        end
+      end
     end
 
     context 'when the account does not announce featured collections' do

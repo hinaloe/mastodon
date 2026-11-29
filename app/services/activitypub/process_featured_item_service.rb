@@ -10,9 +10,17 @@ class ActivityPub::ProcessFeaturedItemService
 
   PROCESSING_DELAY = (30.seconds)..(10.minutes)
 
+  # How long the verified authorization of an item is trusted before it is
+  # fetched again when the collection is processed again
+  REVERIFICATION_INTERVAL = 1.week
+
   def call(collection, uri_or_object, position: nil, request_id: nil)
     @collection = collection
     @request_id = request_id
+    # Items are served by the server of the collection, so do not let it make
+    # this server fetch documents from others
+    return if uri_or_object.is_a?(String) && non_matching_uri_hosts?(@collection.uri, uri_or_object)
+
     @item_json = uri_or_object.is_a?(String) ? fetch_resource(uri_or_object, true) : uri_or_object
     return unless @item_json.is_a?(Hash)
 
@@ -32,13 +40,15 @@ class ActivityPub::ProcessFeaturedItemService
     return if @collection_item.nil?
 
     with_lock("collection_item:#{@item_json['id']}") do
+      recently_verified = recently_verified?
+
       @collection_item.position = position unless position.nil?
       @collection_item.update!(
         uri: @item_json['id'],
         object_uri: @actor_uri
       )
 
-      verify_authorization! unless @collection_item.account&.local?
+      verify_authorization! unless @collection_item.account&.local? || recently_verified
 
       @collection_item
     end
@@ -62,6 +72,18 @@ class ActivityPub::ProcessFeaturedItemService
     @collection.collection_items.new(
       created_at: @item_json['published']
     )
+  end
+
+  # Unlike upstream, do not fetch again the authorization of an item verified
+  # recently, unless the item now features someone else or points to another
+  # authorization
+  def recently_verified?
+    @collection_item.persisted? &&
+      @collection_item.accepted? &&
+      @collection_item.object_uri == @actor_uri &&
+      @collection_item.approval_uri == @approval_uri &&
+      @collection_item.approval_last_verified_at.present? &&
+      @collection_item.approval_last_verified_at > REVERIFICATION_INTERVAL.ago
   end
 
   def local_actor_uri?

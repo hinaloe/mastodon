@@ -123,6 +123,38 @@ RSpec.describe ActivityPub::ProcessFeaturedItemService do
       end
     end
 
+    context 'when the item was verified recently' do
+      let!(:collection_item) do
+        Fabricate(:collection_item, collection:, account:, uri: featured_item_json['id'], object_uri: account.uri, approval_uri: feature_authorization_uri, approval_last_verified_at: 1.day.ago)
+      end
+
+      it 'does not verify it again' do
+        subject.call(collection, object)
+
+        expect(stubbed_service).to_not have_received(:call)
+      end
+
+      context 'when the item points to another authorization' do
+        before { collection_item.update!(approval_uri: 'https://example.com/auth/2') }
+
+        it 'verifies it again' do
+          subject.call(collection, object)
+
+          expect(stubbed_service).to have_received(:call).with(collection_item, feature_authorization_uri, request_id: nil)
+        end
+      end
+
+      context 'when the verification is old' do
+        before { collection_item.update!(approval_last_verified_at: 2.weeks.ago) }
+
+        it 'verifies it again' do
+          subject.call(collection, object)
+
+          expect(stubbed_service).to have_received(:call)
+        end
+      end
+    end
+
     context 'when a local account consented to be featured' do
       let!(:collection_item) do
         Fabricate(:collection_item, collection:, state: :accepted, uri: nil)
@@ -231,6 +263,16 @@ RSpec.describe ActivityPub::ProcessFeaturedItemService do
     end
 
     it_behaves_like 'non-matching URIs'
+
+    context 'when the item is not on the server of the collection' do
+      let(:collection) { Fabricate(:remote_collection) }
+
+      it 'does not fetch it' do
+        subject.call(collection, object, position:)
+
+        expect(featured_item_request).to_not have_been_requested
+      end
+    end
 
     it 'fetches the collection item' do
       expect { subject.call(collection, object, position:) }.to change(collection.collection_items, :count).by(1)
