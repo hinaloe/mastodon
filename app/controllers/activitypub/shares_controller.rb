@@ -8,6 +8,7 @@ class ActivityPub::SharesController < ActivityPub::BaseController
 
   before_action :require_signature!, if: :authorized_fetch_mode?
   before_action :set_status
+  before_action :set_cache_headers
 
   def index
     expires_in 0, public: @status.distributable? && public_fetch_mode?
