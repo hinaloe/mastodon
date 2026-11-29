@@ -60,4 +60,37 @@ RSpec.describe ProcessMentionsService, type: :service do
       expect(remote_user.mentions.where(status: status).count).to eq 1
     end
   end
+
+  context 'when the mentioned account already has a silent mention' do
+    let(:local_user) { Fabricate(:account, username: 'bob') }
+    let(:status) { Fabricate(:status, account: account, text: 'Hello') }
+
+    before do
+      status.mentions.create!(account: local_user, silent: true)
+    end
+
+    it 'turns it into a regular mention' do
+      status.update!(text: 'Hello @bob')
+      subject.call(status)
+
+      expect(status.mentions.where(account: local_user).pluck(:silent)).to eq [false]
+    end
+
+    it 'keeps it silent when the account is not mentioned' do
+      subject.call(status)
+
+      expect(status.mentions.where(account: local_user).pluck(:silent)).to eq [true]
+    end
+  end
+
+  context 'when an account is mentioned twice' do
+    let!(:local_user) { Fabricate(:account, username: 'bob') }
+    let(:status) { Fabricate(:status, account: account, text: 'Hello @bob and @bob') }
+
+    it 'creates one mention' do
+      subject.call(status)
+
+      expect(status.mentions.where(account: local_user).count).to eq 1
+    end
+  end
 end
