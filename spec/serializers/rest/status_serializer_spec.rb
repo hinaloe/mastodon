@@ -208,4 +208,32 @@ RSpec.describe REST::StatusSerializer do
       end
     end
   end
+
+  describe 'quote_approval with preloaded relationships' do
+    subject do
+      JSON.parse(ActiveModelSerializers::SerializableResource.new(statuses, each_serializer: described_class, scope: current_user, scope_name: :current_user, relationships: StatusRelationshipsPresenter.new(statuses, current_user.account_id)).to_json).map(&:deep_symbolize_keys)
+    end
+
+    let(:followed) { Fabricate(:account) }
+    let(:follower) { Fabricate(:account) }
+    let(:stranger) { Fabricate(:account) }
+    let(:statuses) do
+      [
+        Fabricate(:status, account: followed, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:followers] << 16),
+        Fabricate(:status, account: follower, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:following] << 16),
+        Fabricate(:status, account: stranger, quote_approval_policy: (InteractionPolicy::POLICY_FLAGS[:followers] | InteractionPolicy::POLICY_FLAGS[:following]) << 16),
+      ]
+    end
+
+    before do
+      current_user.account.follow!(followed)
+      follower.follow!(current_user.account)
+    end
+
+    it 'uses them instead of querying each relationship' do
+      allow_any_instance_of(Account).to receive(:following?).and_raise('Unexpected query') # rubocop:disable RSpec/AnyInstance
+
+      expect(subject.map { |json| json[:quote_approval][:current_user] }).to eq %w(automatic automatic denied)
+    end
+  end
 end

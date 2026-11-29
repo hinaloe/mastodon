@@ -42,11 +42,15 @@ module StatusInteractionPolicyConcern
   end
 
   # Returns `:automatic`, `:manual`, `:unknown` or `:denied`
-  def quote_policy_for_account(other_account)
+  #
+  # `preloaded_relations` may give whether `other_account` follows the author
+  # (`:following`) and the author follows `other_account` (`:followed_by`),
+  # as maps of author ids, to avoid querying them for each post
+  def quote_policy_for_account(other_account, preloaded_relations: {})
     return :denied if other_account.nil? || direct_visibility? || reblog?
 
-    following_author = nil
-    followed_by_author = nil
+    following_author = preloaded_relations[:following] ? preloaded_relations[:following].key?(account_id) : nil
+    followed_by_author = preloaded_relations[:followed_by] ? preloaded_relations[:followed_by].key?(account_id) : nil
 
     # Post author is always allowed to quote themselves
     return :automatic if account_id == other_account.id

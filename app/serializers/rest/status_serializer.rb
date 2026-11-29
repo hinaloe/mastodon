@@ -160,8 +160,15 @@ class REST::StatusSerializer < ActiveModel::Serializer
     {
       automatic: object.proper.quote_policy_as_keys(:automatic),
       manual: object.proper.quote_policy_as_keys(:manual),
-      current_user: object.proper.quote_policy_for_account(current_user&.account),
+      current_user: object.proper.quote_policy_for_account(current_user&.account, preloaded_relations: quote_policy_relations),
     }
+  end
+
+  # Relations of the viewer with the author, preloaded for all the posts
+  def quote_policy_relations
+    return {} unless current_user? && instance_options[:relationships].respond_to?(:quote_policy_relations)
+
+    instance_options[:relationships].quote_policy_relations(object.proper) || {}
   end
 
   class ApplicationSerializer < ActiveModel::Serializer
