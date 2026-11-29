@@ -216,7 +216,7 @@ class ActivityPub::ProcessAccountService < BaseService
     end
 
     # The url of an Image may itself be a Link object or a list of them
-    value = first_of_value(value['url']) if value.is_a?(Hash) && value['type'] == 'Image'
+    value = first_of_value(value['url']) if value.is_a?(Hash) && (value['type'].nil? || equals_or_includes?(value['type'], 'Image'))
     value = value['href'] if value.is_a?(Hash)
     value if value.is_a?(String)
   end
