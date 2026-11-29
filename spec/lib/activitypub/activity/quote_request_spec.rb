@@ -271,6 +271,47 @@ RSpec.describe ActivityPub::Activity::QuoteRequest do
       end
     end
 
+    context 'when the quoting post arrived but its quote is not linked to the quoted post yet' do
+      let(:quote_policy) { public_policy }
+      let!(:status) { Fabricate(:status, account: sender, uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: nil, state: :pending)) }
+
+      it 'raises so that the request is retried, without answering it' do
+        expect { subject.perform }.to raise_error(Mastodon::RaceConditionError)
+        expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+      end
+
+      it 'accepts the quote once it is linked' do
+        expect { subject.perform }.to raise_error(Mastodon::RaceConditionError)
+
+        status.quote.update!(quoted_status: quoted_post)
+        subject.perform
+
+        expect(status.quote.reload).to be_accepted
+        expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).with(sent_activity_of_type('Accept'), recipient.id, sender.inbox_url)
+      end
+    end
+
+    context 'when the quoting post arrived but its quote is not created yet' do
+      let(:quote_policy) { public_policy }
+
+      before { Fabricate(:status, account: sender, uri: 'https://example.com/unknown-status') }
+
+      it 'raises so that the request is retried, without answering it' do
+        expect { subject.perform }.to raise_error(Mastodon::RaceConditionError)
+        expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+      end
+    end
+
+    context 'when the instrument is a post of someone else without a linked quote' do
+      let(:quote_policy) { public_policy }
+      let!(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: nil, state: :pending)) }
+
+      it 'ignores the request' do
+        expect { subject.perform }.to_not raise_error
+        expect(ActivityPub::DeliveryWorker).to_not have_received(:perform_async)
+      end
+    end
+
     context 'when the instrument is a post of someone else' do
       let(:quote_policy) { public_policy }
       let!(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), uri: 'https://example.com/unknown-status', quote: Quote.new(quoted_status: quoted_post, state: :pending)) }

@@ -16,6 +16,7 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
     return if quoted_status.nil? || !quoted_status.account.local? || !quoted_status.distributable? || quoted_status.reblog?
 
     status = status_from_uri(instrument_uri)
+    ensure_quote_linked!(status)
     quote  = status.quote if matching_quote?(status, quoted_status)
 
     if quote&.revoked?
@@ -46,6 +47,7 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
     raise Mastodon::RaceConditionError, "Quoting post #{instrument_uri} is not available yet" if status.nil?
 
     # Sanity check
+    ensure_quote_linked!(status)
     return unless matching_quote?(status, quoted_status)
 
     quote = status.quote
@@ -104,6 +106,18 @@ class ActivityPub::Activity::QuoteRequest < ActivityPub::Activity
   rescue ActiveRecord::RecordNotUnique
     quote.restore_attributes(%w(activity_uri))
     yield
+  end
+
+  # Mastodon 5.0 sends the request along with the `Create` of the quoting
+  # post, which may have been saved before its quote is linked to the quoted
+  # post. Raise so that the request is retried once it is, instead of
+  # dropping it and leaving the quote pending on the other server. Quotes of
+  # other posts, or posts of others, are still ignored.
+  def ensure_quote_linked!(status)
+    return if status.nil? || status.account_id != @account.id
+    return if status.quote.present? && (status.quote.quoted_status_id.present? || status.quote.deleted?)
+
+    raise Mastodon::RaceConditionError, "Quote of #{instrument_uri} is not linked to the quoted post yet"
   end
 
   def matching_quote?(status, quoted_status)
