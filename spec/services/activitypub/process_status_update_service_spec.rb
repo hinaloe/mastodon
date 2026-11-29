@@ -369,6 +369,71 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       end
     end
 
+    context 'when an expired poll with votes receives an implicit update' do
+      let(:account) { Fabricate(:account, domain: 'example.com') }
+      let!(:expiration) { 1.day.ago.utc }
+      let!(:status) do
+        Fabricate(:status,
+          text: 'Hello world',
+          account: account,
+          poll_attributes: {
+            options: %w(Foo Bar),
+            account: account,
+            multiple: false,
+            hide_totals: false,
+            expires_at: 10.days.from_now.utc,
+          }
+        )
+      end
+
+      let(:payload) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'https://example.com/foo',
+          type: 'Question',
+          content: 'Hello world',
+          endTime: expiration.iso8601,
+          oneOf: [
+            poll_option_json('Foo', 4),
+            poll_option_json('Bar', 3),
+          ],
+        }
+      end
+
+      before do
+        Fabricate(:poll_vote, poll: status.poll, account: alice, choice: 0)
+        status.poll.update_column(:expires_at, expiration)
+        allow(PollExpirationNotifyWorker).to receive(:perform_at)
+        subject.call(status, json)
+      end
+
+      it 'does not schedule expiration notifications again' do
+        expect(PollExpirationNotifyWorker).to_not have_received(:perform_at)
+      end
+    end
+
+    context 'when an edit has more than four media attachments' do
+      before do
+        stub_request(:get, %r{https://example.com/[0-9].png}).to_return(body: attachment_fixture('emojo.png'))
+        subject.call(status, json)
+      end
+
+      let(:payload) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Note',
+          content: 'Hello universe',
+          updated: '2021-09-08T22:39:25Z',
+          attachment: (1..5).map { |i| { type: 'Image', mediaType: 'image/png', url: "https://example.com/#{i}.png" } },
+        }
+      end
+
+      it 'keeps the first four' do
+        expect(status.reload.ordered_media_attachments.map(&:remote_url)).to eq (1..4).map { |i| "https://example.com/#{i}.png" }
+      end
+    end
+
     context 'originally without media attachments' do
       before do
         stub_request(:get, 'https://example.com/foo.png').to_return(body: attachment_fixture('emojo.png'))
