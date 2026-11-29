@@ -82,16 +82,15 @@ module SignatureVerification
 
     raise SignatureVerificationError, "Public key not found for key #{signature_params['keyId']}" if account.nil?
 
-    signature             = Base64.decode64(signature_params['signature'])
-    compare_signed_string = build_signed_string
+    signature = Base64.decode64(signature_params['signature'])
 
-    return account unless verify_signature(account, signature, compare_signed_string).nil?
+    return account if verify_signature_with_or_without_query_string(account, signature)
 
     account = stoplight_wrap_request { account.possibly_stale? ? account.refresh! : account_refresh_key(account) }
 
     raise SignatureVerificationError, "Public key not found for key #{signature_params['keyId']}" if account.nil?
 
-    return account unless verify_signature(account, signature, compare_signed_string).nil?
+    return account if verify_signature_with_or_without_query_string(account, signature)
 
     @signature_verification_failure_reason = "Verification failed for #{account.username}@#{account.domain} #{account.uri} using rsa-sha256 (RSASSA-PKCS1-v1_5 with SHA-256)"
     @signed_request_account = nil
@@ -150,10 +149,19 @@ module SignatureVerification
     nil
   end
 
-  def build_signed_string
+  # Mastodon 4.3 and later sign the query string as part of (request-target),
+  # as the specification requires, while older versions (including this one)
+  # sign the path alone. Accept both, as upstream does since 4.2.4.
+  def verify_signature_with_or_without_query_string(account, signature)
+    return true unless verify_signature(account, signature, build_signed_string(include_query_string: true)).nil?
+
+    !verify_signature(account, signature, build_signed_string(include_query_string: false)).nil?
+  end
+
+  def build_signed_string(include_query_string: true)
     signed_headers.map do |signed_header|
       if signed_header == Request::REQUEST_TARGET
-        "#{Request::REQUEST_TARGET}: #{request.method.downcase} #{request.path}"
+        "#{Request::REQUEST_TARGET}: #{request.method.downcase} #{include_query_string ? request.original_fullpath : request.path}"
       elsif signed_header == '(created)'
         raise SignatureVerificationError, 'Invalid pseudo-header (created) for rsa-sha256' unless signature_algorithm == 'hs2019'
         raise SignatureVerificationError, 'Pseudo-header (created) used but corresponding argument missing' if signature_params['created'].blank?

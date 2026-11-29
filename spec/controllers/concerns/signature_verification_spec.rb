@@ -73,6 +73,38 @@ describe ApplicationController, type: :controller do
       end
     end
 
+    context 'with a query string' do
+      let(:date) { Time.now.utc.httpdate }
+
+      def sign_request(request_target)
+        signed_string = "(request-target): get #{request_target}\nhost: #{request.host}\ndate: #{date}"
+        signature     = Base64.strict_encode64(author.keypair.sign(OpenSSL::Digest.new('SHA256'), signed_string))
+
+        request.headers['Date']      = date
+        request.headers['Signature'] = "keyId=\"#{author.uri}#main-key\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date\",signature=\"#{signature}\""
+      end
+
+      before do
+        get :success, params: { foo: 'bar' }
+      end
+
+      it 'accepts a signature covering the query string, as Mastodon 4.3 and later send' do
+        sign_request('/success?foo=bar')
+        expect(controller.signed_request_account).to eq author
+      end
+
+      it 'accepts a signature covering the path alone, as older versions send' do
+        sign_request('/success')
+        expect(controller.signed_request_account).to eq author
+      end
+
+      it 'rejects a signature covering another query string' do
+        stub_request(:get, 'https://example.com/actor').to_return(status: 404)
+        sign_request('/success?foo=baz')
+        expect(controller.signed_request_account).to be_nil
+      end
+    end
+
     context 'with request older than a day' do
       before do
         get :success
