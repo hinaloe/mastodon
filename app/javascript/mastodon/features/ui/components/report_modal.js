@@ -48,14 +48,14 @@ class ReportModal extends ImmutablePureComponent {
     comment: '',
     category: null,
     selectedRuleIds: OrderedSet(),
-    forward: true,
+    selectedDomains: OrderedSet(),
     isSubmitting: false,
     isSubmitted: false,
   };
 
   handleSubmit = () => {
     const { dispatch, accountId } = this.props;
-    const { selectedStatusIds, comment, category, selectedRuleIds, forward } = this.state;
+    const { selectedStatusIds, comment, category, selectedRuleIds, selectedDomains } = this.state;
 
     this.setState({ isSubmitting: true });
 
@@ -63,7 +63,8 @@ class ReportModal extends ImmutablePureComponent {
       account_id: accountId,
       status_ids: selectedStatusIds.toArray(),
       comment,
-      forward,
+      forward: selectedDomains.size > 0,
+      forward_to_domains: selectedDomains.toArray(),
       category,
       rule_ids: selectedRuleIds.toArray(),
     }, this.handleSuccess, this.handleFail));
@@ -105,8 +106,12 @@ class ReportModal extends ImmutablePureComponent {
     this.setState({ comment });
   };
 
-  handleChangeForward = forward => {
-    this.setState({ forward });
+  handleToggleDomain = (domain, checked) => {
+    if (checked) {
+      this.setState((state) => ({ selectedDomains: state.selectedDomains.add(domain) }));
+    } else {
+      this.setState((state) => ({ selectedDomains: state.selectedDomains.remove(domain) }));
+    }
   };
 
   handleNextStep = step => {
@@ -137,7 +142,7 @@ class ReportModal extends ImmutablePureComponent {
       selectedStatusIds,
       selectedRuleIds,
       comment,
-      forward,
+      selectedDomains,
       category,
       isSubmitting,
       isSubmitted,
@@ -185,10 +190,11 @@ class ReportModal extends ImmutablePureComponent {
           isSubmitting={isSubmitting}
           isRemote={isRemote}
           comment={comment}
-          forward={forward}
           domain={domain}
+          statusIds={selectedStatusIds}
+          selectedDomains={selectedDomains}
           onChangeComment={this.handleChangeComment}
-          onChangeForward={this.handleChangeForward}
+          onToggleDomain={this.handleToggleDomain}
         />
       );
       break;
