@@ -40,7 +40,13 @@ class RevokeQuoteService < BaseService
     statuses = [@quote.status]
     statuses << @quote.quoted_status if @quote.status.nil? || @quote.status.distributable?
 
-    statuses.compact.map { |status| StatusReachFinder.new(status, unsafe: true).inboxes }.flatten.uniq
+    inboxes = statuses.compact.flat_map { |status| StatusReachFinder.new(status, unsafe: true).inboxes }
+
+    # The reach of a remote quoting post does not include its own author, and
+    # its followers are generally not known here, so always tell the server of
+    # the quoting post, which would otherwise keep showing the quote
+    inboxes.concat(Account.where(id: @quote.account_id).inboxes)
+    inboxes.uniq
   end
 
   def signed_activity_json

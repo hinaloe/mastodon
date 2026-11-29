@@ -7,8 +7,7 @@ RSpec.describe RevokeQuoteService do
 
   let!(:alice) { Fabricate(:account) }
   let!(:hank) { Fabricate(:account, username: 'hank', protocol: :activitypub, domain: 'example.com', inbox_url: 'http://example.com/inbox') }
-  let!(:quoter) { Fabricate(:account, username: 'quoter', protocol: :activitypub, domain: 'quoter.example', inbox_url: 'http://quoter.example/inbox') }
-  let!(:quoter_follower) { Fabricate(:account, username: 'follower', protocol: :activitypub, domain: 'follower.example', inbox_url: 'http://follower.example/inbox') }
+  let!(:quoter) { Fabricate(:account, username: 'quoter', protocol: :activitypub, domain: 'quoter.example', inbox_url: 'http://quoter.example/users/quoter/inbox', shared_inbox_url: 'http://quoter.example/inbox') }
 
   let(:status) { Fabricate(:status, account: alice) }
   let(:quoting_visibility) { :public }
@@ -31,8 +30,7 @@ RSpec.describe RevokeQuoteService do
 
   before do
     hank.follow!(alice)
-    quoter_follower.follow!(quoter)
-    %w(example.com quoter.example follower.example).each { |domain| stub_request(:post, "http://#{domain}/inbox").to_return(status: 200) }
+    %w(example.com quoter.example).each { |domain| stub_request(:post, "http://#{domain}/inbox").to_return(status: 200) }
   end
 
   context 'with an accepted quote' do
@@ -41,21 +39,26 @@ RSpec.describe RevokeQuoteService do
         .to change { quote.reload.state }.from('accepted').to('revoked')
     end
 
-    it 'sends a signed Delete of the authorization to the quoting author, their followers and the followers of the quoted author' do
+    it 'sends a signed Delete of the authorization to the server of the quoting post and the followers of the quoted author' do
       subject.call(quote)
 
       expect(a_request(:post, 'http://quoter.example/inbox').with(body: expected_delete)).to have_been_made.once
-      expect(a_request(:post, 'http://follower.example/inbox').with(body: expected_delete)).to have_been_made.once
       expect(a_request(:post, 'http://example.com/inbox').with(body: expected_delete)).to have_been_made.once
     end
 
     context 'when the quoting post is followers-only' do
       let(:quoting_visibility) { :private }
 
+      it 'tells the server of the quoting post, at its shared inbox' do
+        subject.call(quote)
+
+        expect(a_request(:post, 'http://quoter.example/inbox').with(body: expected_delete)).to have_been_made.once
+        expect(a_request(:post, 'http://quoter.example/users/quoter/inbox')).to_not have_been_made
+      end
+
       it 'does not tell the followers of the quoted author about it' do
         subject.call(quote)
 
-        expect(a_request(:post, 'http://follower.example/inbox').with(body: expected_delete)).to have_been_made.once
         expect(a_request(:post, 'http://example.com/inbox')).to_not have_been_made
       end
     end
