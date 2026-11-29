@@ -318,6 +318,45 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       end
     end
 
+    context 'when adding a mention of an account on an unreachable server' do
+      let(:unreachable_uri) { 'https://unreachable.example/actor' }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      let(:payload) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Note',
+          content: 'Hello universe',
+          updated: '2021-09-08T22:39:25Z',
+          tag: [
+            { type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(alice) },
+            { type: 'Mention', href: unreachable_uri },
+          ],
+        }
+      end
+
+      before do
+        stub_request(:get, unreachable_uri).to_raise(HTTP::ConnectionError)
+        subject.call(status, json)
+      end
+
+      it 'applies the edit and keeps the resolvable mentions' do
+        expect(status.reload.text).to eq 'Hello universe'
+        expect(status.active_mentions.reload.map(&:account_id)).to eq [alice.id]
+      end
+
+      it 'queues the unresolved mention to be resolved later' do
+        expect(MentionResolveWorker).to have_enqueued_sidekiq_job(status.id, unreachable_uri, anything)
+      end
+    end
+
     context 'originally with mentions' do
       let(:mentions) { [alice, bob] }
 
