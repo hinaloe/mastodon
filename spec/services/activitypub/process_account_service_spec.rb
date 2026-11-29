@@ -30,6 +30,28 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
     end
   end
 
+  context 'with followers and following collections' do
+    let(:payload) do
+      {
+        id: 'https://foo.test',
+        type: 'Actor',
+        inbox: 'https://foo.test/inbox',
+        followers: 'https://foo.test/followers',
+        following: 'https://foo.test/following',
+      }.with_indifferent_access
+    end
+
+    before do
+      stub_request(:get, %r{\Ahttps://foo\.test/}).to_return(status: 404)
+    end
+
+    it 'stores both, to understand the quote policies of the account' do
+      account = subject.call('alice', 'example.com', payload)
+
+      expect(account).to have_attributes(followers_url: 'https://foo.test/followers', following_url: 'https://foo.test/following')
+    end
+  end
+
   context 'with a feature policy and featured collections (FEP-7aa9)' do
     let(:payload) do
       {

@@ -29,6 +29,44 @@ RSpec.describe ActivityPub::Activity::Create do
         subject.perform
       end
 
+      context 'with a quote policy' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+            interactionPolicy: {
+              canQuote: {
+                automaticApproval: ['http://example.com/followers', ActivityPub::TagManager.instance.uri_for(sender)],
+                manualApproval: 'https://www.w3.org/ns/activitystreams#Public',
+              },
+            },
+          }
+        end
+
+        it 'stores who can quote the post' do
+          status = sender.statuses.first
+
+          expect(status.quote_approval_policy).to eq((InteractionPolicy::POLICY_FLAGS[:followers] << 16) | InteractionPolicy::POLICY_FLAGS[:public])
+        end
+      end
+
+      context 'without a quote policy' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'does not let anybody quote the post' do
+          expect(sender.statuses.first.quote_approval_policy).to eq 0
+        end
+      end
+
       context 'when object publication date is below ISO8601 range' do
         let(:object_json) do
           {

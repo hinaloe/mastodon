@@ -51,6 +51,7 @@
 #  requested_review_at           :datetime
 #  feature_approval_policy       :integer          default(0), not null
 #  collections_url               :string
+#  following_url                 :string           default(""), not null
 #
 
 class Account < ApplicationRecord

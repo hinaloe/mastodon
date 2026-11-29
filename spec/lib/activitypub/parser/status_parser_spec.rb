@@ -121,4 +121,84 @@ RSpec.describe ActivityPub::Parser::StatusParser do
       end
     end
   end
+
+  describe '#quote_policy' do
+    subject do
+      described_class.new(
+        json,
+        followers_collection: 'https://example.com/users/alice/followers',
+        following_collection: 'https://example.com/users/alice/following',
+        actor_uri: 'https://example.com/users/alice'
+      ).quote_policy
+    end
+
+    let(:public_flag) { InteractionPolicy::POLICY_FLAGS[:public] }
+    let(:followers_flag) { InteractionPolicy::POLICY_FLAGS[:followers] }
+    let(:following_flag) { InteractionPolicy::POLICY_FLAGS[:following] }
+    let(:unsupported_flag) { InteractionPolicy::POLICY_FLAGS[:unsupported_policy] }
+    let(:json) { { 'id' => 'https://example.com/note', 'type' => 'Note', 'interactionPolicy' => interaction_policy } }
+
+    context 'without a policy' do
+      let(:interaction_policy) { nil }
+
+      it 'does not let anybody quote the post' do
+        expect(subject).to eq 0
+      end
+    end
+
+    context 'with a malformed policy' do
+      let(:interaction_policy) { { 'canQuote' => 'https://www.w3.org/ns/activitystreams#Public' } }
+
+      it 'does not let anybody quote the post' do
+        expect(subject).to eq 0
+      end
+    end
+
+    context 'when only the author can quote the post' do
+      let(:interaction_policy) { { 'canQuote' => { 'automaticApproval' => 'https://example.com/users/alice' } } }
+
+      it 'does not let others quote it' do
+        expect(subject).to eq 0
+      end
+    end
+
+    context 'when anyone can quote the post automatically' do
+      let(:interaction_policy) { { 'canQuote' => { 'automaticApproval' => ['https://www.w3.org/ns/activitystreams#Public'] } } }
+
+      it 'parses it' do
+        expect(subject).to eq public_flag << 16
+      end
+    end
+
+    context 'when the public collection is given in compacted forms' do
+      let(:interaction_policy) { { 'canQuote' => { 'automaticApproval' => 'as:Public', 'manualApproval' => 'Public' } } }
+
+      it 'parses them' do
+        expect(subject).to eq((public_flag << 16) | public_flag)
+      end
+    end
+
+    context 'when followers and followed accounts can quote the post, and others with manual approval' do
+      let(:interaction_policy) do
+        {
+          'canQuote' => {
+            'automaticApproval' => ['https://example.com/users/alice/followers', { 'id' => 'https://example.com/users/alice/following' }, 'https://example.com/users/alice'],
+            'manualApproval' => ['https://www.w3.org/ns/activitystreams#Public'],
+          },
+        }
+      end
+
+      it 'parses it' do
+        expect(subject).to eq(((followers_flag | following_flag) << 16) | public_flag)
+      end
+    end
+
+    context 'when other actors can quote the post' do
+      let(:interaction_policy) { { 'canQuote' => { 'automaticApproval' => ['https://example.com/users/alice/followers', 'https://example.com/users/bob'] } } }
+
+      it 'marks the policy as unsupported' do
+        expect(subject).to eq((followers_flag | unsupported_flag) << 16)
+      end
+    end
+  end
 end
