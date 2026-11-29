@@ -165,12 +165,17 @@ class Request
   # HTTP::Request rather than through linzer's HTTP::Feature, so that the
   # request still goes through the given (possibly persistent) client.
   def rfc9421_headers
-    headers = @headers.without(REQUEST_TARGET, 'Digest')
-    headers = headers.merge('Content-Digest' => "sha-256=:#{Digest::SHA256.base64digest(@options[:body])}:") if @options.key?(:body)
+    # Receivers rebuild @target-uri from the Host header, so it needs the
+    # port when that is not the default one
+    headers = @headers.without(REQUEST_TARGET, 'Digest').merge('Host' => @url.port.present? ? "#{@url.host}:#{@url.port}" : @url.host)
+
+    # Mastodon requires Content-Digest on every POST, even without a body
+    with_digest = @options.key?(:body) || @verb == :post
+    headers     = headers.merge('Content-Digest' => "sha-256=:#{Digest::SHA256.base64digest(@options[:body].to_s)}:") if with_digest
 
     # The fragment is never sent, so it must not be signed as part of @target-uri
     message    = Linzer::Message.new(HTTP::Request.new(verb: @verb, uri: @url.omit(:fragment).to_s, headers: headers))
-    components = @options.key?(:body) ? %w(@method @target-uri content-digest) : %w(@method @target-uri)
+    components = with_digest ? %w(@method @target-uri content-digest) : %w(@method @target-uri)
     key        = Linzer::RSA::Key.new(@keypair, id: key_id, digest: 'SHA256')
 
     headers.merge(Linzer.sign(key, message, components).to_h)

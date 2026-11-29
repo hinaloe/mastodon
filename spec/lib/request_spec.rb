@@ -155,8 +155,58 @@ describe Request do
 
         expect(a_request(:post, %r{\Ahttps://example.com/inbox}).with { |request|
           request.headers['Content-Digest'] == "sha-256=:#{Digest::SHA256.base64digest('Hello world')}:" &&
+            !request.headers.key?('Digest') &&
             request.headers['Signature-Input'].start_with?('sig1=("@method" "@target-uri" "content-digest")') &&
             rfc9421_verified?(request, account.keypair, target_uri: 'https://example.com/inbox')
+        }).to have_been_made.once
+      end
+    end
+
+    context 'with a bodiless POST to a server that only supports RFC 9421' do
+      subject { Request.new(:post, 'https://example.com/claim') }
+
+      let(:account) { Fabricate(:account) }
+
+      before do
+        stub_request(:post, 'https://example.com/claim')
+          .with { |request| !request.headers.key?('Signature-Input') }
+          .to_return(status: 401)
+        stub_request(:post, 'https://example.com/claim')
+          .with { |request| request.headers.key?('Signature-Input') }
+          .to_return(status: 200)
+      end
+
+      it 'covers the Content-Digest of the empty body, as Mastodon requires on POST' do
+        subject.on_behalf_of(account).perform
+
+        expect(a_request(:post, 'https://example.com/claim').with { |request|
+          request.headers['Content-Digest'] == "sha-256=:#{Digest::SHA256.base64digest('')}:" &&
+            rfc9421_verified?(request, account.keypair, target_uri: 'https://example.com/claim')
+        }).to have_been_made.once
+      end
+    end
+
+    context 'with a non-default port and a server that only supports RFC 9421' do
+      subject { Request.new(:get, 'http://example.com:8080/inbox') }
+
+      let(:account) { Fabricate(:account) }
+
+      before do
+        stub_request(:get, 'http://example.com:8080/inbox')
+          .with { |request| !request.headers.key?('Signature-Input') }
+          .to_return(status: 401)
+        stub_request(:get, 'http://example.com:8080/inbox')
+          .with { |request| request.headers.key?('Signature-Input') }
+          .to_return(status: 200)
+      end
+
+      it 'sends the port in Host, from which the receiver rebuilds @target-uri', :aggregate_failures do
+        subject.on_behalf_of(account).perform
+
+        expect(a_request(:get, 'http://example.com:8080/inbox').with { |request| !request.headers.key?('Signature-Input') && request.headers['Host'] == 'example.com' }).to have_been_made.once
+        expect(a_request(:get, 'http://example.com:8080/inbox').with { |request|
+          request.headers['Host'] == 'example.com:8080' &&
+            rfc9421_verified?(request, account.keypair, target_uri: 'http://example.com:8080/inbox')
         }).to have_been_made.once
       end
     end
@@ -208,8 +258,8 @@ describe Request do
         expect(thread.join(5)).to_not be_nil
         expect(code).to eq 200
         expect(received.size).to eq 2
-        expect(received.pop.downcase).to_not include('signature-input:')
-        expect(received.pop.downcase).to include('signature-input:')
+        expect(received.pop(timeout: 1).to_s.downcase).to_not include('signature-input:')
+        expect(received.pop(timeout: 1).to_s.downcase).to include('signature-input:')
       ensure
         server.close
       end
