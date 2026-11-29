@@ -36,6 +36,35 @@ RSpec.describe ActivityPub::QuoteAuthorizationsController, type: :controller do
       end
     end
 
+    context 'when the quoting post is followers-only' do
+      let(:quoting_status) { Fabricate(:status, account: quoting_account, visibility: :private, uri: 'https://example.com/statuses/1', url: 'https://example.com/@quoter/1') }
+
+      context 'without a signature' do
+        it 'returns http not found' do
+          expect(response).to have_http_status(404)
+        end
+      end
+
+      context 'with a signature from an unrelated server' do
+        let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
+
+        it 'returns http not found' do
+          expect(response).to have_http_status(404)
+        end
+      end
+
+      context 'with a signature from the server of the quoting post' do
+        let(:remote_querier) { Fabricate(:account, domain: 'example.com') }
+
+        it 'returns the authorization without public caching' do
+          expect(response).to have_http_status(200)
+          expect(response.headers['Cache-Control'].to_s).to_not include 'public'
+          expect(response.headers['Vary']).to include 'Signature'
+          expect(body).to include(type: 'QuoteAuthorization', interactingObject: quoting_status.uri)
+        end
+      end
+    end
+
     context 'with the URL of another account' do
       let(:username) { Fabricate(:account).username }
 

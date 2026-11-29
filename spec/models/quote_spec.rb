@@ -42,6 +42,14 @@ RSpec.describe Quote do
     end
   end
 
+  describe 'ids' do
+    it 'uses timestamp-based ids, which are not sequential' do
+      quote = Fabricate(:quote)
+
+      expect(quote.id).to be > Mastodon::Snowflake.id_at(1.minute.ago, with_random: false)
+    end
+  end
+
   describe '#accept!' do
     let(:quote) { described_class.create!(status: status, quoted_status: quoted_status) }
 
