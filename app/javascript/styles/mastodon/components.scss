@@ -1001,6 +1001,11 @@
     }
   }
 
+  &__info {
+    margin-top: 6px;
+    color: $darker-text-color;
+  }
+
   &__reveal {
     display: inline;
     margin-left: 6px;

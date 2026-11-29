@@ -1,6 +1,6 @@
 import React from 'react';
 import { Provider } from 'react-redux';
-import { render } from '@testing-library/react';
+import { render, fireEvent } from '@testing-library/react';
 import { fromJS } from 'immutable';
 import QuotedStatus, { resetRequestedQuotes } from '../quoted_status';
 
@@ -76,5 +76,17 @@ describe('<QuotedStatus />', () => {
 
     expect(container.textContent).not.toContain('Hello cats');
     expect(container.textContent).toContain('muted @bob@example.org');
+  });
+
+  it('explains why a quote is pending on demand', () => {
+    const store = makeStore(fromJS(baseState));
+    const { getByText, queryByText } = renderQuote(store, { state: 'pending', quoted_status: '1' });
+
+    expect(getByText(/Post pending/)).toBeTruthy();
+    expect(queryByText(/control whether someone can quote you/)).toBeNull();
+
+    fireEvent.click(getByText('Learn more'));
+
+    expect(getByText(/control whether someone can quote you/)).toBeTruthy();
   });
 });
