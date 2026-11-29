@@ -43,6 +43,9 @@ class Quote < ApplicationRecord
   validate :validate_original_quoted_status
 
   after_commit :reset_parent_cache!
+  after_create_commit :increment_quotes_count!, if: :accepted?
+  after_update_commit :update_quotes_count!
+  after_destroy_commit :decrement_quotes_count!, if: :accepted?
 
   # The approval URI is only stored once it has been verified, so that an
   # unverified post cannot claim somebody else's authorization
@@ -89,6 +92,25 @@ class Quote < ApplicationRecord
 
   def reset_parent_cache!
     Rails.cache.delete("statuses/#{status_id}") if status_id.present?
+  end
+
+  # Unlike upstream, which also decrements the count when a pending quote is
+  # rejected, only accepted quotes are counted, including when the quoted
+  # post of a quote changes
+  def update_quotes_count!
+    return unless saved_change_to_state? || saved_change_to_quoted_status_id?
+
+    previous_quoted_status_id = attribute_before_last_save(:quoted_status_id)
+    Status.find_by(id: previous_quoted_status_id)&.decrement_count!(:quotes_count) if attribute_before_last_save(:state) == 'accepted' && previous_quoted_status_id.present?
+    quoted_status&.increment_count!(:quotes_count) if accepted?
+  end
+
+  def increment_quotes_count!
+    quoted_status&.increment_count!(:quotes_count)
+  end
+
+  def decrement_quotes_count!
+    Status.find_by(id: quoted_status_id)&.decrement_count!(:quotes_count) if quoted_status_id.present?
   end
 
   def set_accounts

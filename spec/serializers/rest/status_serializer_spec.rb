@@ -88,6 +88,15 @@ RSpec.describe REST::StatusSerializer do
     end
   end
 
+  describe 'quotes_count' do
+    it 'counts the accepted quotes of the post' do
+      Fabricate(:quote, quoted_status: status, state: :accepted)
+      Fabricate(:quote, quoted_status: status, state: :pending)
+
+      expect(subject[:quotes_count]).to eq 1
+    end
+  end
+
   describe 'quote_approval' do
     let(:author) { Fabricate(:account) }
     let(:status) { Fabricate(:status, account: author, quote_approval_policy: policy) }

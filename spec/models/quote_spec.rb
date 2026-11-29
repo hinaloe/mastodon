@@ -142,4 +142,53 @@ RSpec.describe Quote do
       expect(quoting).to be_valid
     end
   end
+
+  describe 'quotes_count of the quoted post' do
+    it 'counts quotes once they are accepted' do
+      quote = described_class.create!(status: status, quoted_status: quoted_status)
+      expect(quoted_status.reload.quotes_count).to eq 0
+
+      quote.accept!
+      expect(quoted_status.reload.quotes_count).to eq 1
+
+      quote.accept!
+      expect(quoted_status.reload.quotes_count).to eq 1
+    end
+
+    it 'counts quotes created as accepted' do
+      described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+
+      expect(quoted_status.reload.quotes_count).to eq 1
+    end
+
+    it 'does not count rejected quotes, nor uncount pending quotes being rejected' do
+      described_class.create!(status: Fabricate(:status, account: account), quoted_status: quoted_status, state: :accepted)
+      described_class.create!(status: status, quoted_status: quoted_status).reject!
+
+      expect(quoted_status.reload.quotes_count).to eq 1
+    end
+
+    it 'uncounts revoked quotes' do
+      quote = described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+      quote.reject!
+
+      expect(quoted_status.reload.quotes_count).to eq 0
+    end
+
+    it 'uncounts quotes whose quoting post is deleted' do
+      described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+      status.destroy!
+
+      expect(quoted_status.reload.quotes_count).to eq 0
+    end
+
+    it 'moves the count when the quoted post of an accepted quote changes' do
+      other_quoted_status = Fabricate(:status, account: quoted_account)
+      quote = described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+      quote.update!(quoted_status: other_quoted_status)
+
+      expect(quoted_status.reload.quotes_count).to eq 0
+      expect(other_quoted_status.reload.quotes_count).to eq 1
+    end
+  end
 end
