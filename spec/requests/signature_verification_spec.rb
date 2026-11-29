@@ -450,7 +450,8 @@ RSpec.describe 'signature verification concern' do
 
     context 'with headers that Request signs for its RFC 9421 retry' do
       def signed_by_request(verb, url, **options)
-        Request.new(verb, url, **options).on_behalf_of(actor, sign_with: actor_keypair.to_pem).send(:rfc9421_headers)
+        # Without Accept-Encoding, so that Rack::Deflater leaves the response readable
+        Request.new(verb, url, **options).on_behalf_of(actor, sign_with: actor_keypair.to_pem).send(:rfc9421_headers).except('Accept-Encoding')
       end
 
       it 'verifies a POST', :aggregate_failures do

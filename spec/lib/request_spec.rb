@@ -142,10 +142,10 @@ describe Request do
       let(:account) { Fabricate(:account) }
 
       before do
-        stub_request(:post, 'https://example.com/inbox')
+        stub_request(:post, %r{\Ahttps://example.com/inbox})
           .with { |request| !request.headers.key?('Signature-Input') }
           .to_return(status: 401)
-        stub_request(:post, 'https://example.com/inbox')
+        stub_request(:post, %r{\Ahttps://example.com/inbox})
           .with { |request| request.headers.key?('Signature-Input') }
           .to_return(status: 202)
       end
@@ -153,7 +153,7 @@ describe Request do
       it 'signs @target-uri without the fragment and covers Content-Digest', :aggregate_failures do
         expect(subject.on_behalf_of(account).perform { |response| response.code }).to eq 202
 
-        expect(a_request(:post, 'https://example.com/inbox').with { |request|
+        expect(a_request(:post, %r{\Ahttps://example.com/inbox}).with { |request|
           request.headers['Content-Digest'] == "sha-256=:#{Digest::SHA256.base64digest('Hello world')}:" &&
             request.headers['Signature-Input'].start_with?('sig1=("@method" "@target-uri" "content-digest")') &&
             rfc9421_verified?(request, account.keypair, target_uri: 'https://example.com/inbox')
