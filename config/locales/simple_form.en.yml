@@ -57,7 +57,7 @@ en:
         setting_display_media_default: Hide media marked as sensitive
         setting_display_media_hide_all: Always hide media
         setting_display_media_show_all: Always show media
-        setting_feature_policy: Users of servers supporting collections (such as Mastodon 5.0) can recommend accounts in them. Until you choose, this follows your profile settings, as on those servers. Anyone can add you if "Suggest account to others" is enabled, only your followers if "Require follow requests" is also enabled, and nobody otherwise.
+        setting_feature_policy: Users of servers supporting collections (such as Mastodon 5.0) can recommend accounts in them. "Follow my profile settings" works as on those servers, where anyone can add you if "Suggest account to others" is enabled, only your followers if "Require follow requests" is also enabled, and nobody otherwise. The other choices apply whatever your profile settings are.
         setting_hide_network: Who you follow and who follows you will be hidden on your profile
         setting_noindex: Affects your public profile and post pages
         setting_show_application: The application you use to post will be displayed in the detailed view of your posts

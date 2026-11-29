@@ -6,23 +6,30 @@
 #
 # Upstream derives the policy of local accounts from their discoverability.
 # This fork lets local users choose it with the "Who can feature you in
-# collections" preference, stored in the same column; until they do (the
-# column is then 0), the policy is derived as upstream does.
+# collections" preference, stored in the same column; until they do, or when
+# they choose to follow their profile settings (the column is then 0), the
+# policy is derived as upstream does.
 module AccountInteractionPolicyConcern
   extend ActiveSupport::Concern
 
-  # Values of the "Who can feature you in collections" preference
+  # Who can feature a local account
   FEATURE_POLICIES = %w(public followers nobody).freeze
+
+  # Values of the "Who can feature you in collections" preference: following
+  # the profile settings as upstream does, or one of `FEATURE_POLICIES`
+  FEATURE_POLICY_SETTINGS = %w(profile public followers nobody).freeze
 
   included do
     composed_of :feature_interaction_policy, class_name: 'InteractionPolicy', mapping: { feature_approval_policy: :bitmap }
   end
 
   class_methods do
-    # @param policy [String] one of `FEATURE_POLICIES`
+    # @param policy [String] one of `FEATURE_POLICY_SETTINGS`
     # @return [Integer] the bitmap to store in `feature_approval_policy`
     def feature_approval_policy_for(policy)
       case policy.to_s
+      when 'profile'
+        0
       when 'public'
         InteractionPolicy::POLICY_FLAGS[:public] << 16
       when 'followers'
@@ -58,6 +65,15 @@ module AccountInteractionPolicyConcern
     else
       'nobody'
     end
+  end
+
+  # The "Who can feature you in collections" preference of a local account,
+  # one of `FEATURE_POLICY_SETTINGS`
+  def feature_policy_setting
+    return unless local?
+    return 'profile' if feature_approval_policy.zero?
+
+    feature_policy
   end
 
   # Returns `:automatic`, `:manual`, `:unknown`, `:missing` or `:denied`

@@ -282,6 +282,11 @@ RSpec.describe User, type: :model do
       user = Fabricate(:user, account: Fabricate(:account, feature_approval_policy: Account.feature_approval_policy_for('followers')))
       expect(user.setting_feature_policy).to eq 'followers'
     end
+
+    it 'returns `profile` until the user chooses a policy' do
+      user = Fabricate(:user, account: Fabricate(:account, discoverable: true))
+      expect(user.setting_feature_policy).to eq 'profile'
+    end
   end
 
   describe '#setting_default_quote_policy' do

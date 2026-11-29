@@ -1323,6 +1323,7 @@ en:
     feature_policies:
       followers: Followers only
       nobody: Nobody
+      profile: Follow my profile settings
       public: Anyone
     other: Other
     posting_defaults: Posting defaults

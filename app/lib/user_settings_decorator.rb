@@ -72,17 +72,18 @@ class UserSettingsDecorator
   end
 
   def valid_feature_policy?
-    Account::FEATURE_POLICIES.include?(feature_policy_preference)
+    Account::FEATURE_POLICY_SETTINGS.include?(feature_policy_preference)
   end
 
-  # The policy is stored on the account, and only once it differs from the
-  # current one, so that the default derived from the discoverability of the
-  # account is kept until the user chooses another policy
+  # The policy is stored on the account. Explicit choices are stored even when
+  # they match the policy currently derived from the profile settings, so that
+  # they are kept when those settings change later.
   def update_feature_policy!
     account = user.account
-    return if account.feature_policy == feature_policy_preference
+    feature_approval_policy = Account.feature_approval_policy_for(feature_policy_preference)
+    return if account.feature_approval_policy == feature_approval_policy
 
-    account.update!(feature_approval_policy: Account.feature_approval_policy_for(feature_policy_preference))
+    account.update!(feature_approval_policy:)
     ActivityPub::UpdateDistributionWorker.perform_async(account.id)
     RevokeDisallowedCollectionItemsWorker.perform_async(account.id)
   end
