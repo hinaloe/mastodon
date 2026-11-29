@@ -475,6 +475,7 @@
   "status.quote.media": "{count, plural, other {添付ファイル#件}}",
   "status.quote_error.blocked_account_hint.title": "@{name}さんをブロックしているため、この投稿は非表示になっています。",
   "status.quote_error.blocked_domain_hint.title": "{domain}をブロックしているため、この投稿は非表示になっています。",
+  "status.quote_error.filtered": "フィルターにより、この投稿は非表示になっています。",
   "status.quote_error.muted_account_hint.title": "@{name}さんをミュートしているため、この投稿は非表示になっています。",
   "status.quote_error.not_available": "引用された投稿は表示できません",
   "status.quote_error.pending_approval": "引用は承認待ちです",

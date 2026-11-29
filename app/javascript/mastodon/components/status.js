@@ -98,6 +98,7 @@ class Status extends ImmutablePureComponent {
     cacheMediaWidth: PropTypes.func,
     cachedMediaWidth: PropTypes.number,
     scrollKey: PropTypes.string,
+    contextType: PropTypes.string,
     deployPictureInPicture: PropTypes.func,
     pictureInPicture: ImmutablePropTypes.contains({
       inUse: PropTypes.bool,
@@ -499,7 +500,7 @@ class Status extends ImmutablePureComponent {
 
             <StatusContent status={status} onClick={this.handleClick} expanded={!status.get('hidden')} showThread={showThread} onExpandedToggle={this.handleExpandedToggle} collapsable onCollapsedToggle={this.handleCollapsedToggle} />
 
-            {status.get('quote') && (status.get('spoiler_text').length === 0 || !status.get('hidden')) && <QuotedStatus quote={status.get('quote')} />}
+            {status.get('quote') && (status.get('spoiler_text').length === 0 || !status.get('hidden')) && <QuotedStatus quote={status.get('quote')} contextType={this.props.contextType} />}
 
             {media}
 

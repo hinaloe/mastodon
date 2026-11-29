@@ -6,29 +6,60 @@ import { connect } from 'react-redux';
 import { FormattedMessage } from 'react-intl';
 import api from 'mastodon/api';
 import { importFetchedStatus } from 'mastodon/actions/importer';
+import { fetchRelationships } from 'mastodon/actions/accounts';
+import { me } from 'mastodon/initial_state';
+import { getFiltersRegex } from 'mastodon/selectors';
+import { DISPLAYABLE_QUOTE_STATES, getQuoteDisplayState } from 'mastodon/utils/quotes';
 import Avatar from './avatar';
 import DisplayName from './display_name';
 import Icon from './icon';
 
-// States in which the quoted post can be shown
-const DISPLAYABLE_STATES = ['accepted', 'blocked_account', 'blocked_domain', 'muted_account'];
+// Quoted posts and relationships requested so far, so that each is fetched
+// at most once, however many times quotes are mounted
+const requestedStatusIds = new Set();
+const requestedRelationshipIds = new Set();
 
-const mapStateToProps = (state, { quote }) => {
+export const resetRequestedQuotes = () => {
+  requestedStatusIds.clear();
+  requestedRelationshipIds.clear();
+};
+
+const mapStateToProps = (state, { quote, contextType }) => {
   const quotedStatus = state.getIn(['statuses', quote.get('quoted_status')], null);
+  const account = quotedStatus ? state.getIn(['accounts', quotedStatus.get('account')], null) : null;
 
   return {
     quotedStatus,
-    account: quotedStatus ? state.getIn(['accounts', quotedStatus.get('account')], null) : null,
+    account,
+    relationship: account ? state.getIn(['relationships', account.get('id')], null) : null,
+    filtersRegex: getFiltersRegex(state, { contextType }),
   };
 };
 
-// Posts quoted by quoted posts are not embedded in API responses, so they
-// may have to be fetched when such a quoted post is opened
 const mapDispatchToProps = dispatch => ({
+  // Posts quoted by quoted posts are not embedded in API responses, so they
+  // may have to be fetched when such a quoted post is opened
   onFetch (id) {
+    if (requestedStatusIds.has(id)) {
+      return;
+    }
+
+    requestedStatusIds.add(id);
+
     dispatch((_, getState) => api(getState).get(`/api/v1/statuses/${id}`).then(response => {
       dispatch(importFetchedStatus(response.data));
     }).catch(() => {}));
+  },
+
+  // Public and hashtag streams are rendered for everyone, so quoted posts
+  // of accounts the viewer blocks or mutes can only be hidden here
+  onFetchRelationship (accountId) {
+    if (requestedRelationshipIds.has(accountId)) {
+      return;
+    }
+
+    requestedRelationshipIds.add(accountId);
+    dispatch(fetchRelationships([accountId]));
   },
 });
 
@@ -43,9 +74,13 @@ class QuotedStatus extends ImmutablePureComponent {
 
   static propTypes = {
     quote: ImmutablePropTypes.map.isRequired,
+    contextType: PropTypes.string,
     quotedStatus: ImmutablePropTypes.map,
     account: ImmutablePropTypes.map,
+    relationship: ImmutablePropTypes.map,
+    filtersRegex: PropTypes.oneOfType([PropTypes.array, ImmutablePropTypes.list]),
     onFetch: PropTypes.func.isRequired,
+    onFetchRelationship: PropTypes.func.isRequired,
   };
 
   state = {
@@ -56,18 +91,20 @@ class QuotedStatus extends ImmutablePureComponent {
     this._fetchIfMissing();
   }
 
-  componentDidUpdate (prevProps) {
-    if (prevProps.quote.get('quoted_status') !== this.props.quote.get('quoted_status')) {
-      this._fetchIfMissing();
-    }
+  componentDidUpdate () {
+    this._fetchIfMissing();
   }
 
   _fetchIfMissing () {
-    const { quote, quotedStatus, onFetch } = this.props;
+    const { quote, quotedStatus, account, relationship, onFetch, onFetchRelationship } = this.props;
     const id = quote.get('quoted_status');
 
-    if (id && !quotedStatus && DISPLAYABLE_STATES.includes(quote.get('state'))) {
+    if (id && !quotedStatus && DISPLAYABLE_QUOTE_STATES.includes(quote.get('state'))) {
       onFetch(id);
+    }
+
+    if (me && account && !relationship && account.get('id') !== me && quote.get('state') === 'accepted') {
+      onFetchRelationship(account.get('id'));
     }
   }
 
@@ -119,14 +156,17 @@ class QuotedStatus extends ImmutablePureComponent {
   }
 
   render () {
-    const { quote, quotedStatus, account } = this.props;
-    const state = quote.get('state');
+    const { quote, quotedStatus, account, relationship, filtersRegex } = this.props;
+    const state = getQuoteDisplayState(quote.get('state'), { quotedStatus, account, relationship, filtersRegex, me });
+    const filteredMessage = <FormattedMessage id='status.quote_error.filtered' defaultMessage='This post is hidden by one of your filters.' />;
 
     if (state === 'pending') {
       return this.renderPlaceholder(<FormattedMessage id='status.quote_error.pending_approval' defaultMessage='Quote pending approval' />);
     } else if (state === 'revoked') {
       return this.renderPlaceholder(<FormattedMessage id='status.quote_error.revoked' defaultMessage='Quote removed by the author of the quoted post' />);
-    } else if (!quotedStatus || !account || !DISPLAYABLE_STATES.includes(state)) {
+    } else if (state === 'filtered_hidden') {
+      return this.renderPlaceholder(filteredMessage);
+    } else if (!quotedStatus || !account || !(DISPLAYABLE_QUOTE_STATES.includes(state) || state === 'filtered')) {
       return this.renderPlaceholder(<FormattedMessage id='status.quote_error.not_available' defaultMessage='Quoted post unavailable' />);
     }
 
@@ -138,6 +178,8 @@ class QuotedStatus extends ImmutablePureComponent {
       );
 
       switch (state) {
+      case 'filtered':
+        return this.renderPlaceholder(filteredMessage, action);
       case 'blocked_account':
         return this.renderPlaceholder(<FormattedMessage id='status.quote_error.blocked_account_hint.title' defaultMessage="This post is hidden because you've blocked @{name}." values={{ name: account.get('acct') }} />, action);
       case 'blocked_domain':

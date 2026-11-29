@@ -259,7 +259,7 @@ class DetailedStatus extends ImmutablePureComponent {
 
           <StatusContent status={status} expanded={!status.get('hidden')} onExpandedToggle={this.handleExpandedToggle} />
 
-          {status.get('quote') && (status.get('spoiler_text').length === 0 || !status.get('hidden')) && <QuotedStatus quote={status.get('quote')} />}
+          {status.get('quote') && (status.get('spoiler_text').length === 0 || !status.get('hidden')) && <QuotedStatus quote={status.get('quote')} contextType='thread' />}
 
           {media}
 

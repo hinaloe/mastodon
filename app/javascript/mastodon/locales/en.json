@@ -475,6 +475,7 @@
   "status.quote.media": "{count, plural, one {# attachment} other {# attachments}}",
   "status.quote_error.blocked_account_hint.title": "This post is hidden because you've blocked @{name}.",
   "status.quote_error.blocked_domain_hint.title": "This post is hidden because you've blocked {domain}.",
+  "status.quote_error.filtered": "This post is hidden by one of your filters.",
   "status.quote_error.muted_account_hint.title": "This post is hidden because you've muted @{name}.",
   "status.quote_error.not_available": "Quoted post unavailable",
   "status.quote_error.pending_approval": "Quote pending approval",
