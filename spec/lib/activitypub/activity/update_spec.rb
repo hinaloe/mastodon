@@ -168,6 +168,14 @@ RSpec.describe ActivityPub::Activity::Update do
           expect(sender.statuses.find_by(uri: 'https://example.com/statuses/2')).to be_nil
         end
       end
+
+      context 'when the sender is suspended' do
+        let!(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor', suspended: true) }
+
+        it 'does not create the post' do
+          expect(Status.find_by(uri: 'https://example.com/statuses/2')).to be_nil
+        end
+      end
     end
 
     context 'with an edited Article' do

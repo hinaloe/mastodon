@@ -27,8 +27,10 @@ class ActivityPub::Activity::Update < ActivityPub::Activity
 
     @status = Status.find_by(uri: object_uri, account_id: @account.id)
 
-    # Ignore updates for old unknown objects, since those are updates we are not interested in
-    return if @status.nil? && object_too_old?
+    # Ignore updates for old unknown objects, since those are updates we are
+    # not interested in, and do not let suspended accounts create posts
+    # through updates (see GHSA-5h2f-wg8j-xqwp)
+    return if @status.nil? && (@account.suspended? || object_too_old?)
 
     # We may be getting `Create` and `Update` out of order, or a post may have
     # been edited to mention a local account, which is the first time we hear
