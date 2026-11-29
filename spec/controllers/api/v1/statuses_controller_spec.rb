@@ -78,6 +78,26 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
         end
       end
 
+      context 'with a quote policy' do
+        it 'returns the post with that quote policy' do
+          post :create, params: { status: 'Hello world', quote_approval_policy: 'followers' }
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json[:quote_approval]).to eq(automatic: ['followers'], manual: [], current_user: 'automatic')
+        end
+      end
+
+      context 'without a quote policy, when the user defaults to nobody' do
+        before { user.settings['default_quote_policy'] = 'nobody' }
+
+        it 'returns the post with the default quote policy of the user' do
+          post :create, params: { status: 'Hello world' }
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json[:quote_approval]).to eq(automatic: [], manual: [], current_user: 'automatic')
+        end
+      end
+
       context 'with a self-quote post' do
         let!(:quoted_status) { Fabricate(:status, account: user.account) }
 

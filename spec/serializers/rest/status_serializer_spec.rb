@@ -87,4 +87,66 @@ RSpec.describe REST::StatusSerializer do
       expect(subject[:quote][:quoted_status][:quote]).to_not have_key(:quoted_status)
     end
   end
+
+  describe 'quote_approval' do
+    let(:author) { Fabricate(:account) }
+    let(:status) { Fabricate(:status, account: author, quote_approval_policy: policy) }
+
+    context 'when anyone can quote the post' do
+      let(:policy) { InteractionPolicy::POLICY_FLAGS[:public] << 16 }
+
+      it 'lets the viewer quote it automatically' do
+        expect(subject[:quote_approval]).to eq(automatic: ['public'], manual: [], current_user: 'automatic')
+      end
+    end
+
+    context 'when only followers can quote the post' do
+      let(:policy) { InteractionPolicy::POLICY_FLAGS[:followers] << 16 }
+
+      it 'does not let a viewer who does not follow the author quote it' do
+        expect(subject[:quote_approval]).to eq(automatic: ['followers'], manual: [], current_user: 'denied')
+      end
+
+      it 'lets a follower quote it automatically' do
+        current_user.account.follow!(author)
+
+        expect(subject[:quote_approval]).to include(current_user: 'automatic')
+      end
+    end
+
+    context 'when nobody can quote the post' do
+      let(:policy) { 0 }
+
+      it 'does not let the viewer quote it' do
+        expect(subject[:quote_approval]).to eq(automatic: [], manual: [], current_user: 'denied')
+      end
+
+      it 'lets its author quote it' do
+        own_status = Fabricate(:status, account: current_user.account, quote_approval_policy: 0)
+        json = JSON.parse(ActiveModelSerializers::SerializableResource.new(own_status, serializer: described_class, scope: current_user, scope_name: :current_user).to_json).deep_symbolize_keys
+
+        expect(json[:quote_approval]).to include(current_user: 'automatic')
+      end
+    end
+
+    context 'with a boost' do
+      let(:policy) { InteractionPolicy::POLICY_FLAGS[:public] << 16 }
+      let(:reblog) { Fabricate(:status, reblog: status) }
+
+      it 'uses the policy of the boosted post' do
+        json = JSON.parse(ActiveModelSerializers::SerializableResource.new(reblog, serializer: described_class, scope: current_user, scope_name: :current_user).to_json).deep_symbolize_keys
+
+        expect(json[:quote_approval]).to eq(automatic: ['public'], manual: [], current_user: 'automatic')
+      end
+    end
+
+    context 'without a viewer' do
+      let(:current_user) { nil }
+      let(:policy) { InteractionPolicy::POLICY_FLAGS[:public] << 16 }
+
+      it 'does not know whether the viewer can quote it' do
+        expect(subject[:quote_approval]).to eq(automatic: ['public'], manual: [], current_user: 'denied')
+      end
+    end
+  end
 end

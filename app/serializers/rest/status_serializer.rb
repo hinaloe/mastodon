@@ -31,6 +31,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
   has_one :quote, key: :quote, serializer: REST::QuoteSerializer
   has_one :preview_card, key: :card, serializer: REST::PreviewCardSerializer
   has_one :preloadable_poll, key: :poll, serializer: REST::PollSerializer
+  has_one :quote_approval
 
   def quote
     object.quote if object.quote&.acceptable?
@@ -150,6 +151,17 @@ class REST::StatusSerializer < ActiveModel::Serializer
 
   def ordered_mentions
     object.active_mentions.to_a.sort_by(&:id)
+  end
+
+  # Who can quote the post, and whether the viewer can, as upstream. Boosts
+  # carry the policy of the boosted post, which is the one quoted instead.
+  # Without a viewer, e.g. for public streams, `current_user` is `denied`.
+  def quote_approval
+    {
+      automatic: object.proper.quote_policy_as_keys(:automatic),
+      manual: object.proper.quote_policy_as_keys(:manual),
+      current_user: object.proper.quote_policy_for_account(current_user&.account),
+    }
   end
 
   class ApplicationSerializer < ActiveModel::Serializer
