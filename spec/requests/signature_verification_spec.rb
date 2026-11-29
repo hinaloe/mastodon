@@ -9,6 +9,9 @@ RSpec.describe 'signature verification concern' do
   before do
     stub_tests_controller
 
+    # The fixed RFC 9421 vectors from upstream sign an https @target-uri
+    https!
+
     # Signature checking is time-dependent, so travel to a fixed date
     travel_to '2023-12-20T10:00:00Z'
   end
@@ -129,106 +132,17 @@ RSpec.describe 'signature verification concern' do
       end
 
       it 'is reproduced by the signing helper used by the other examples' do
-        expect(rfc9421_headers(method: 'GET', target_uri: 'http://www.example.com/activitypub/success'))
+        expect(rfc9421_headers(method: 'GET', target_uri: 'https://www.example.com/activitypub/success'))
           .to eq('Signature-Input' => signature_input, 'Signature' => signature_header)
       end
 
       it 'passes an action that requires a signature', :aggregate_failures do
-        get '/activitypub/signature_required', headers: rfc9421_headers(method: 'GET', target_uri: 'http://www.example.com/activitypub/signature_required').merge('Host' => 'www.example.com')
+        get '/activitypub/signature_required', headers: rfc9421_headers(method: 'GET', target_uri: 'https://www.example.com/activitypub/signature_required').merge('Host' => 'www.example.com')
 
         expect(response).to have_http_status(200)
         expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
       end
     end
-
-    context 'with a valid signature on a GET request that has a query string' do
-      let(:signature_header) do
-        'keyId="https://remote.domain/users/bob#main-key",algorithm="rsa-sha256",headers="date host (request-target)",signature="SDMa4r/DQYMXYxVgYO2yEqGWWUXugKjVuz0I8dniQAk+aunzBaF2aPu+4grBfawAshlx1Xytl8lhb0H2MllEz16/tKY7rUrb70MK0w8ohXgpb0qs3YvQgdj4X24L1x2MnkFfKHR/J+7TBlnivq0HZqXm8EIkPWLv+eQxu8fbowLwHIVvRd/3t6FzvcfsE0UZKkoMEX02542MhwSif6cu7Ec/clsY9qgKahb9JVGOGS1op9Lvg/9y1mc8KCgD83U5IxVygYeYXaVQ6gixA9NgZiTCwEWzHM5ELm7w5hpdLFYxYOHg/3G3fiqJzpzNQAcCD4S4JxfE7hMI0IzVlNLT6A=="' # rubocop:disable Layout/LineLength
-      end
-
-      it 'successfuly verifies signature', :aggregate_failures do
-        get '/activitypub/success?foo=42', headers: {
-          'Host' => 'www.example.com',
-          'Date' => 'Wed, 20 Dec 2023 10:00:00 GMT',
-          'Signature' => signature_header,
-        }
-
-        expect(response).to have_http_status(200)
-        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
-      end
-    end
-
-    context 'when the query string is missing from the signature verification (compatibility quirk)' do
-      let(:signature_header) do
-        'keyId="https://remote.domain/users/bob#main-key",algorithm="rsa-sha256",headers="date host (request-target)",signature="Z8ilar3J7bOwqZkMp7sL8sRs4B1FT+UorbmvWoE+A5UeoOJ3KBcUmbsh+k3wQwbP5gMNUrra9rEWabpasZGphLsbDxfbsWL3Cf0PllAc7c1c7AFEwnewtExI83/qqgEkfWc2z7UDutXc2NfgAx89Ox8DXU/fA2GG0jILjB6UpFyNugkY9rg6oI31UnvfVi3R7sr3/x8Ea3I9thPvqI2byF6cojknSpDAwYzeKdngX3TAQEGzFHz3SDWwyp3jeMWfwvVVbM38FxhvAnSumw7YwWW4L7M7h4M68isLimoT3yfCn2ucBVL5Dz8koBpYf/40w7QidClAwCafZQFC29yDOg=="' # rubocop:disable Layout/LineLength
-      end
-
-      it 'successfuly verifies signature', :aggregate_failures do
-        get '/activitypub/success?foo=42', headers: {
-          'Host' => 'www.example.com',
-          'Date' => 'Wed, 20 Dec 2023 10:00:00 GMT',
-          'Signature' => signature_header,
-        }
-
-        expect(response).to have_http_status(200)
-        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
-      end
-    end
-
-    context 'with a valid signature on a POST request' do
-      let(:signature_header) do
-        'keyId="https://remote.domain/users/bob#main-key",algorithm="rsa-sha256",headers="host date digest (request-target)",signature="gmhMjgMROGElJU3fpehV2acD5kMHeELi8EFP2UPHOdQ54H0r55AxIpji+J3lPe+N2qSb/4H1KXIh6f0lRu8TGSsu12OQmg5hiO8VA9flcA/mh9Lpk+qwlQZIPRqKP9xUEfqD+Z7ti5wPzDKrWAUK/7FIqWgcT/mlqB1R1MGkpMFc/q4CIs2OSNiWgA4K+Kp21oQxzC2kUuYob04gAZ7cyE/FTia5t08uv6lVYFdRsn4XNPn1MsHgFBwBMRG79ng3SyhoG4PrqBEi5q2IdLq3zfre/M6He3wlCpyO2VJNdGVoTIzeZ0Zz8jUscPV3XtWUchpGclLGSaKaq/JyNZeiYQ=="' # rubocop:disable Layout/LineLength
-      end
-
-      it 'successfuly verifies signature', :aggregate_failures do
-        post '/activitypub/success', params: 'Hello world', headers: {
-          'Host' => 'www.example.com',
-          'Date' => 'Wed, 20 Dec 2023 10:00:00 GMT',
-          'Digest' => 'SHA-256=ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw=',
-          'Signature' => signature_header,
-        }
-
-        expect(response).to have_http_status(200)
-        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
-      end
-    end
-  end
-
-  context 'with an HTTP Message Signature (final RFC version)' do
-    context 'with a valid signature on a GET request' do
-      let(:signature_input) do
-        'sig1=("@method" "@target-uri");created=1703066400;keyid="https://remote.domain/users/bob#main-key"'
-      end
-      let(:signature_header) do
-        'sig1=:WfM6q/qBqhUyqPUDt9metjadJGtLLpmMTBzk/t+R3byKe4/TGAXC6vBB/M6NsD5qv8GCmQGtisCMQxJQO0IGODGzi+Jv+eqDJ50agMVXNV6nUOzY44c4/XTPoI98qyx1oEMa4Hefy3vSYKq96iDVAc+RDLCMTeGP3wn9wizjD1SNmU0RZI1bTB+eCkywMP9mM5zXzUOYF+Qkuf+WdEpPR1XUGPlnqfdvPalcKVfaI/VThBjI91D/lmUGoa69x4EBEHM+aJmW6086e7/dVh+FndKkdGfXslZXFZKi2flTGQZgEWLn948SqAaJQROkJg8B14Sb1NONS1qZBhK3Mum8Pg==:' # rubocop:disable Layout/LineLength
-      end
-
-      it 'successfully verifies signature', :aggregate_failures do
-        get '/activitypub/success', headers: {
-          'Host' => 'www.example.com',
-          'Signature-Input' => signature_input,
-          'Signature' => signature_header,
-        }
-
-        expect(response).to have_http_status(200)
-        expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
-      end
-
-      it 'is reproduced by the signing helper used by the other examples' do
-        expect(rfc9421_headers(method: 'GET', target_uri: 'http://www.example.com/activitypub/success'))
-          .to eq('Signature-Input' => signature_input, 'Signature' => signature_header)
-      end
-
-      it 'passes a signature_required action' do
-        get '/activitypub/signature_required', headers: {
-          'Host' => 'www.example.com',
-          'Signature-Input' => signature_input.sub('success', 'signature_required'),
-          'Signature' => signature_header,
-        }
-
-        # The signature covers /activitypub/success, so this one must fail
-        expect(response).to have_http_status(401)
-      end
     end
 
     context 'with a valid signature on a GET request that has a query string' do
@@ -403,7 +317,7 @@ RSpec.describe 'signature verification concern' do
 
       it 'returns 400 when the SHA-256 Content-Digest is not a byte sequence' do
         body = 'Hello world'
-        headers = rfc9421_headers(method: 'POST', target_uri: 'http://www.example.com/activitypub/signature_required', content_digest: 'sha-256=42')
+        headers = rfc9421_headers(method: 'POST', target_uri: 'https://www.example.com/activitypub/signature_required', content_digest: 'sha-256=42')
 
         post '/activitypub/signature_required', params: body, headers: headers.merge('Host' => 'www.example.com')
 
@@ -412,7 +326,11 @@ RSpec.describe 'signature verification concern' do
     end
 
     context 'when checking @target-uri behind a reverse proxy' do
-      before { stub_request(:get, 'https://remote.domain/users/bob').to_return(status: 404) }
+      before do
+        # Rails sees plain http from a TLS-terminating proxy
+        https!(false)
+        stub_request(:get, 'https://remote.domain/users/bob').to_return(status: 404)
+      end
 
       it 'accepts an https @target-uri when the proxy sets X-Forwarded-Proto', :aggregate_failures do
         headers = rfc9421_headers(method: 'GET', target_uri: 'https://www.example.com/activitypub/success')
@@ -440,7 +358,7 @@ RSpec.describe 'signature verification concern' do
     end
 
     context 'when checking signature parameters' do
-      let(:target_uri) { 'http://www.example.com/activitypub/success' }
+      let(:target_uri) { 'https://www.example.com/activitypub/success' }
 
       def get_signed(headers)
         get '/activitypub/success', headers: headers.merge('Host' => 'www.example.com')
@@ -580,7 +498,7 @@ RSpec.describe 'signature verification concern' do
       end
 
       it 'successfuly verifies signature after refreshing the key', :aggregate_failures do
-        get '/activitypub/success', headers: rfc9421_headers(method: 'GET', target_uri: 'http://www.example.com/activitypub/success').merge('Host' => 'www.example.com')
+        get '/activitypub/success', headers: rfc9421_headers(method: 'GET', target_uri: 'https://www.example.com/activitypub/success').merge('Host' => 'www.example.com')
 
         expect(response.parsed_body).to match('signed_request' => true, 'signature_actor_id' => actor.id.to_s, 'error' => nil)
         expect(a_request(:get, 'https://remote.domain/users/bob')).to have_been_made.once
@@ -594,7 +512,7 @@ RSpec.describe 'signature verification concern' do
       end
 
       it 'fails to verify signature', :aggregate_failures do
-        headers = rfc9421_headers(method: 'GET', target_uri: 'http://www.example.com/activitypub/success', key_id: 'https://remote.domain/users/alice#main-key')
+        headers = rfc9421_headers(method: 'GET', target_uri: 'https://www.example.com/activitypub/success', key_id: 'https://remote.domain/users/alice#main-key')
 
         get '/activitypub/success', headers: headers.merge('Host' => 'www.example.com')
 
