@@ -45,14 +45,26 @@ class RemoveStatusService < BaseService
         remove_media
       end
 
-      # Revoke the quote while we get a chance… maybe this should be a `before_destroy` hook?
-      RevokeQuoteService.new.call(@status.quote) if @status.quote&.quoted_account&.local? && @status.quote&.accepted?
+      revoke_quote! if @status.quote&.quoted_account&.local? && @status.quote&.accepted?
 
       @status.destroy! if permanently?
     end
   end
 
   private
+
+  # Revoke the quote while we get a chance… maybe this should be a `before_destroy` hook?
+  def revoke_quote!
+    if @account.local?
+      RevokeQuoteService.new.call(@status.quote)
+    else
+      # Unlike upstream, do not send the Delete of the QuoteAuthorization to
+      # everyone reached by the quoted post when a remote quoting post is
+      # deleted: the deletion of the post itself already tells them, and
+      # any server could otherwise make us send signed activities in bulk
+      @status.quote.reject!
+    end
+  end
 
   # The following FeedManager calls all do not result in redis publishes for
   # streaming, as the `:update` option is false

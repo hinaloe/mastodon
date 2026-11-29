@@ -114,6 +114,28 @@ RSpec.describe RemoveStatusService, type: :service do
     let!(:status) { Fabricate(:status, account: bill, uri: 'http://example2.com/statuses/1') }
     let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted) }
 
+    it 'removes the quote without sending anything' do
+      subject.call(status)
+
+      expect(Quote.exists?(quote.id)).to be false
+      expect(a_request(:post, %r{/inbox})).to_not have_been_made
+    end
+
+    context 'when the post is not removed permanently' do
+      it 'revokes the quote without sending anything' do
+        subject.call(status, preserve: true)
+
+        expect(quote.reload).to be_revoked
+        expect(a_request(:post, %r{/inbox})).to_not have_been_made
+      end
+    end
+  end
+
+  context 'when removed status is a local post quoting a local post' do
+    let!(:quoted_status) { Fabricate(:status, account: jeff) }
+    let!(:status) { Fabricate(:status, account: alice) }
+    let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted) }
+
     it 'sends a Delete of the authorization' do
       subject.call(status)
 
@@ -123,7 +145,7 @@ RSpec.describe RemoveStatusService, type: :service do
           'type' => 'Delete',
           'object' => hash_including({
             'type' => 'QuoteAuthorization',
-            'interactingObject' => status.uri,
+            'interactingObject' => ActivityPub::TagManager.instance.uri_for(status),
           }),
         })
       )).to have_been_made.once
