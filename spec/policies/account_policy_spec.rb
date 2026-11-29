@@ -150,6 +150,14 @@ RSpec.describe AccountPolicy do
         expect(subject).to_not permit(remote, local)
       end
     end
+
+    context 'when the domain of the account is blocked' do
+      before { local.block_domain!('example.com') }
+
+      it 'denies' do
+        expect(subject).to_not permit(remote, local)
+      end
+    end
   end
 
   permissions :index_collections? do

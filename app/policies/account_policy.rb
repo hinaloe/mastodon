@@ -76,7 +76,10 @@ class AccountPolicy < ApplicationPolicy
   # Whether `current_account` may feature `record` in their collections
   # (FEP-7aa9)
   def feature?
-    record.featureable_by?(current_account) && !current_account.blocking?(record) && !record.blocking?(current_account)
+    record.featureable_by?(current_account) &&
+      !current_account.blocking?(record) &&
+      !record.blocking?(current_account) &&
+      !record.domain_blocking?(current_account.domain)
   end
 
   def index_collections?
