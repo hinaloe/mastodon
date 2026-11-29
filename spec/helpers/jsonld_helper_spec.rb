@@ -149,6 +149,18 @@ describe JsonLdHelper do
     end
 
     describe '#compact' do
+      it 'compacts documents referencing the WebFinger context without fetching it' do
+        actor = {
+          '@context' => ['https://www.w3.org/ns/activitystreams', 'https://purl.archive.org/socialweb/webfinger'],
+          'id' => 'https://example.com/actor',
+          'type' => 'Person',
+          'webfinger' => 'alice@example.com',
+        }
+
+        expect(compact(actor)['type']).to eq 'Person'
+        expect(a_request(:get, %r{purl\.archive\.org})).to_not have_been_made
+      end
+
       it 'properly compacts JSON-LD with alternative context definitions' do
         expect(compact(json).dig('object', 'conversation')).to eq 'https://example.com/conversation'
       end
