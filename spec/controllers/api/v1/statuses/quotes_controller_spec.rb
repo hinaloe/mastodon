@@ -38,6 +38,46 @@ RSpec.describe Api::V1::Statuses::QuotesController, type: :controller do
         expect(response).to have_http_status(200)
         expect(body_as_json.pluck(:id)).to contain_exactly(accepted_quote.status.id.to_s)
       end
+
+      it 'does not reveal the ids of the quotes the user cannot see in the pagination' do
+        get :index, params: { status_id: status.id, limit: 1 }
+
+        expect(body_as_json.pluck(:id)).to contain_exactly(accepted_quote.status.id.to_s)
+        expect(response.headers['Link'].to_s).to_not include(accepted_private_quote.id.to_s)
+        expect(response.headers['Link'].find_link(%w(rel prev)).href).to eq api_v1_status_quotes_url(status, limit: 1, since_id: accepted_quote.id)
+      end
+
+      context 'when the user follows the author of a followers-only quoting post' do
+        before { user.account.follow!(accepted_private_quote.account) }
+
+        it 'only lists the quoting posts which are public or unlisted' do
+          get :index, params: { status_id: status.id, limit: 2 }
+
+          expect(body_as_json.pluck(:id)).to contain_exactly(accepted_quote.status.id.to_s)
+        end
+      end
+
+      context 'when the user blocks the author of a quoting post' do
+        before { user.account.block!(accepted_quote.account) }
+
+        it 'does not list it' do
+          get :index, params: { status_id: status.id, limit: 2 }
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json).to eq []
+        end
+      end
+
+      context 'when the author of a quoting post blocks the user' do
+        before { accepted_quote.account.block!(user.account) }
+
+        it 'does not list it' do
+          get :index, params: { status_id: status.id, limit: 2 }
+
+          expect(response).to have_http_status(200)
+          expect(body_as_json).to eq []
+        end
+      end
     end
 
     context 'with a token without a user' do

@@ -49,7 +49,7 @@ class Api::V1::Statuses::QuotesController < Api::BaseController
   end
 
   def load_statuses
-    quotes = @status.quotes.accepted.paginate_by_max_id(limit_param(DEFAULT_STATUSES_LIMIT), params[:max_id], params[:since_id]).to_a
+    quotes = visible_quotes.paginate_by_max_id(limit_param(DEFAULT_STATUSES_LIMIT), params[:max_id], params[:since_id]).to_a
 
     # Store next page info before filtering
     @records_continue    = quotes.size == limit_param(DEFAULT_STATUSES_LIMIT)
@@ -62,12 +62,46 @@ class Api::V1::Statuses::QuotesController < Api::BaseController
     # The author of the quoted post can see all quotes of it, as they have
     # been given access to them. Unlike upstream, others are explicitly
     # checked for access to each quoting post.
-    if current_account&.id != @status.account_id
-      statuses.select! { |status| StatusPolicy.new(current_account, status).show? }
-      statuses.reject! { |status| StatusFilter.new(status, current_account).filtered? }
+    unless quoted_status_author?
+      relations = relations_map(statuses)
+      statuses.select! { |status| StatusPolicy.new(current_account, status, relations).show? }
+      statuses.reject! { |status| StatusFilter.new(status, current_account, relations).filtered? }
     end
 
     statuses
+  end
+
+  # Unlike upstream, only list quoting posts which are public or unlisted to
+  # others than the author of the quoted post, and filter them before
+  # paginating, so that the pagination does not reveal the ids of quotes of
+  # other posts, which could be used to fetch their `QuoteAuthorization`
+  def visible_quotes
+    scope = @status.quotes.accepted
+    return scope if quoted_status_author?
+
+    scope.joins(:status).where(statuses: { visibility: Status.visibilities.values_at('public', 'unlisted') })
+  end
+
+  def quoted_status_author?
+    current_account.present? && current_account.id == @status.account_id
+  end
+
+  # This fork has no `Account#preload_relations!`, so load the relations of
+  # the viewer with the authors of the quoting posts at once, as
+  # `StatusThreadingConcern` does, to avoid querying them for each post
+  def relations_map(statuses)
+    return {} if current_account.nil?
+
+    account_ids = statuses.map(&:account_id).uniq
+    domains     = statuses.filter_map(&:account_domain).uniq
+
+    {
+      blocking: Account.blocking_map(account_ids, current_account.id),
+      blocked_by: Account.blocked_by_map(account_ids, current_account.id),
+      muting: Account.muting_map(account_ids, current_account.id),
+      following: Account.following_map(account_ids, current_account.id),
+      domain_blocking_by_domain: Account.domain_blocking_map_by_domain(domains, current_account.id),
+    }
   end
 
   def insert_pagination_headers
