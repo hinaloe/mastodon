@@ -42,8 +42,12 @@ class MediaAttachment < ApplicationRecord
   IMAGE_LIMIT = 16.megabytes
   VIDEO_LIMIT = 99.megabytes
 
-  MAX_VIDEO_MATRIX_LIMIT = 8_294_400 # 3840x2160px
-  MAX_VIDEO_FRAME_RATE   = 120
+  # Upstream raised these to 3840x2160 and 120fps together with new encoding
+  # settings (mastodon/mastodon#26631), which this version does not have:
+  # transcoding such videos with the current settings would be slow and cut
+  # them after 3 minutes at 60fps
+  MAX_VIDEO_MATRIX_LIMIT = 2_304_000 # 1920x1200px
+  MAX_VIDEO_FRAME_RATE   = 60
 
   IMAGE_FILE_EXTENSIONS = %w(.jpg .jpeg .png .gif .webp).freeze
   VIDEO_FILE_EXTENSIONS = %w(.webm .mp4 .m4v .mov).freeze
