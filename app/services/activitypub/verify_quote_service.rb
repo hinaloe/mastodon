@@ -8,6 +8,7 @@ class ActivityPub::VerifyQuoteService < BaseService
   # Errors which are worth retrying later
   TEMPORARY_ERRORS = [
     Mastodon::RecursionLimitExceededError,
+    Mastodon::RaceConditionError,
     Mastodon::UnexpectedResponseError,
     HTTP::Error,
     OpenSSL::SSL::SSLError,
@@ -86,15 +87,15 @@ class ActivityPub::VerifyQuoteService < BaseService
   end
 
   def fetch_approval_object(uri, prefetched_body: nil)
-    if prefetched_body.nil?
-      # Raise on temporary errors so that verification is retried later
-      # instead of rejecting the quote, and do not follow redirects, as the
-      # document must be served from the URI it claims
-      json = fetch_resource_without_id_validation(uri, @quote.account.followers.local.first, true, allow_redirects: false)
-      json.present? && json['id'] == uri ? json : nil
-    else
-      body_to_json(prefetched_body, compare_id: uri)
-    end
+    json = prefetched_body.nil? ? fetch_approval_document(uri) : body_to_json(prefetched_body)
+    json if json.is_a?(Hash) && json['id'] == uri
+  end
+
+  # Raise on temporary errors so that verification is retried later instead
+  # of rejecting the quote, and do not follow redirects, as the document must
+  # be served from the URI it claims
+  def fetch_approval_document(uri)
+    fetch_resource_without_id_validation(uri, @quote.account.followers.local.first, true, allow_redirects: false)
   end
 
   def matching_type?

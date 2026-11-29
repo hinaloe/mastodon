@@ -389,9 +389,11 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   rescue *ActivityPub::VerifyQuoteService::TEMPORARY_ERRORS
     ActivityPub::RefetchAndVerifyQuoteWorker.perform_in(rand(30..600).seconds, @quote.id, @quote_uri, { 'request_id' => @options[:request_id], 'approval_uri' => @quote_approval_uri })
   rescue *ActivityPub::VerifyQuoteService::PERMANENT_ERRORS => e
-    # The post is already saved, so it must not fail here, as it would
-    # never be distributed otherwise
     Rails.logger.debug { "Error verifying quote of #{@status.uri}: #{e}" }
+  rescue => e
+    # The post is already saved, so failing here would leave it
+    # undistributed, as retries of the activity would find it and stop
+    Rails.logger.warn "Unexpected error verifying quote of #{@status.uri}: #{e.class}: #{e.message}"
   end
 
   def conversation_from_uri(uri)

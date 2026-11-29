@@ -231,6 +231,25 @@ RSpec.describe ActivityPub::VerifyQuoteService, type: :service do
         end
       end
 
+      context 'with an approval document which is not an object' do
+        before do
+          stub_request(:get, approval_uri)
+            .to_return(status: 200, body: [json].to_json, headers: { 'Content-Type': 'application/activity+json' })
+        end
+
+        it 'rejects the quote' do
+          expect { subject.call(quote, approval_uri_arg) }
+            .to change(quote, :state).to('rejected')
+        end
+      end
+
+      context 'with a pre-fetched approval which is not an object' do
+        it 'rejects the quote' do
+          expect { subject.call(quote, approval_uri_arg, prefetched_approval: JSON.generate([json])) }
+            .to change(quote, :state).to('rejected')
+        end
+      end
+
       context 'with an unverifiable approval' do
         let(:approval_uri) { 'https://evil.com/approvals/1234' }
 

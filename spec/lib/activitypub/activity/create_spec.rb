@@ -1317,6 +1317,48 @@ RSpec.describe ActivityPub::Activity::Create do
       end
     end
 
+    context 'when the verification fails unexpectedly' do
+      let(:object_json) { note(quote: quoted_status.uri, quoteAuthorization: approval_uri) }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      context 'with a race condition' do
+        before do
+          allow(ActivityPub::VerifyQuoteService).to receive(:new).and_return(instance_double(ActivityPub::VerifyQuoteService))
+          allow(ActivityPub::VerifyQuoteService.new).to receive(:call).and_raise(Mastodon::RaceConditionError)
+        end
+
+        it 'distributes the status and schedules the verification for later' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+          expect(ActivityPub::RefetchAndVerifyQuoteWorker).to have_enqueued_sidekiq_job(status.quote.id, quoted_status.uri, { 'request_id' => nil, 'approval_uri' => approval_uri })
+        end
+      end
+
+      context 'with an invalid record' do
+        before do
+          allow(ActivityPub::VerifyQuoteService).to receive(:new).and_return(instance_double(ActivityPub::VerifyQuoteService))
+          allow(ActivityPub::VerifyQuoteService.new).to receive(:call).and_raise(ActiveRecord::RecordInvalid)
+        end
+
+        it 'distributes the status without scheduling the verification' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+          expect(status.quote).to have_attributes(state: 'pending')
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, anything)
+          expect(ActivityPub::RefetchAndVerifyQuoteWorker.jobs).to be_empty
+        end
+      end
+    end
+
     context 'with a chain of quotes deeper than the synchronous limit' do
       let(:object_json) { note(quote: 'https://quoted.example.com/statuses/chain-0') }
 

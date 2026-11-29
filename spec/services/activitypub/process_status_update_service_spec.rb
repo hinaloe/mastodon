@@ -686,6 +686,31 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       end
     end
 
+    context 'when the verification of a quote added by an explicit update fails unexpectedly' do
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      before do
+        allow(ActivityPub::VerifyQuoteService).to receive(:new).and_return(instance_double(ActivityPub::VerifyQuoteService))
+        allow(ActivityPub::VerifyQuoteService.new).to receive(:call).and_raise(TypeError)
+      end
+
+      it 'saves and distributes the edit' do
+        subject.call(status, json)
+
+        expect(status.reload).to have_attributes(text: 'Hello universe', edited_at: be_present)
+        expect(status.quote).to have_attributes(state: 'pending')
+        expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true })
+      end
+    end
+
     context 'when an edited status receives an older version without update date' do
       let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
       let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: 'https://quoted.example.com/approvals/old' } }

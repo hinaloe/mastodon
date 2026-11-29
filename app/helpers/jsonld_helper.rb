@@ -277,7 +277,7 @@ module JsonLdHelper
   def body_to_json(body, compare_id: nil)
     json = body.is_a?(String) ? Oj.load(body, mode: :strict) : body
 
-    return if compare_id.present? && json['id'] != compare_id
+    return if compare_id.present? && (!json.is_a?(Hash) || json['id'] != compare_id)
 
     json
   rescue Oj::ParseError

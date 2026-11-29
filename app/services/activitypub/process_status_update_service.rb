@@ -325,6 +325,10 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     ActivityPub::RefetchAndVerifyQuoteWorker.perform_in(rand(30..600).seconds, quote.id, quote_uri, { 'request_id' => @request_id, 'approval_uri' => approval_uri })
   rescue *ActivityPub::VerifyQuoteService::PERMANENT_ERRORS => e
     Rails.logger.debug { "Error verifying quote of #{@status.uri}: #{e}" }
+  rescue => e
+    # The edit is already saved, so failing here would leave it neither
+    # distributed nor forwarded
+    Rails.logger.warn "Unexpected error verifying quote of #{@status.uri}: #{e.class}: #{e.message}"
   end
 
   def expected_type?
