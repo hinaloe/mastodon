@@ -45,11 +45,13 @@ RSpec.describe ActivityPub::QuoteAuthorizationsController, type: :controller do
         end
       end
 
-      context 'with a signature from another server without followers of the quoting author' do
+      context 'with a signature from another server not known to host followers of the quoting author' do
         let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
 
-        it 'returns http not found' do
-          expect(response).to have_http_status(404)
+        # We cannot know who follows a remote account on third-party servers,
+        # which verify the quote too
+        it 'returns the authorization' do
+          expect(response).to have_http_status(200)
         end
       end
 
@@ -94,8 +96,8 @@ RSpec.describe ActivityPub::QuoteAuthorizationsController, type: :controller do
         context 'with a signature from a server without followers of the quoting author' do
           let(:remote_querier) { Fabricate(:account, domain: 'other.example') }
 
-          it 'returns http not found' do
-            expect(response).to have_http_status(404)
+          it 'returns the authorization' do
+            expect(response).to have_http_status(200)
           end
         end
       end
