@@ -36,6 +36,40 @@ RSpec.describe ActivityPub::FetchAllRepliesService do
     end
   end
 
+  context 'when a later page cannot be fetched' do
+    let(:collection) do
+      {
+        type: 'Collection',
+        id: "#{status_uri}/replies",
+        first: { type: 'CollectionPage', items: ['https://other.example/statuses/6'], next: "#{status_uri}/replies?page=2" },
+      }.deep_stringify_keys
+    end
+
+    before do
+      stub_request(:get, "#{status_uri}/replies?page=2").to_return(status: 500)
+    end
+
+    it 'keeps the replies of the pages it could read' do
+      uris, = subject.call(status_uri, collection, max_pages: 5)
+      expect(uris).to eq ['https://other.example/statuses/6']
+    end
+  end
+
+  context 'when a reply is on a suspended server' do
+    let(:collection) do
+      { type: 'Collection', id: "#{status_uri}/replies", items: ['https://suspended.example/statuses/7', 'https://other.example/statuses/8'] }.deep_stringify_keys
+    end
+
+    before do
+      Fabricate(:domain_block, domain: 'suspended.example', severity: :suspend)
+    end
+
+    it 'does not fetch it' do
+      uris, = subject.call(status_uri, collection)
+      expect(uris).to eq ['https://other.example/statuses/8']
+    end
+  end
+
   context 'when some replies are already known and were refreshed recently' do
     let(:account) { Fabricate(:account, domain: 'other.example') }
     let!(:known) { Fabricate(:status, account: account, uri: 'https://other.example/statuses/3', created_at: 1.hour.ago, fetched_replies_at: 1.minute.ago) }

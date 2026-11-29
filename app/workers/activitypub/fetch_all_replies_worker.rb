@@ -21,9 +21,14 @@ class ActivityPub::FetchAllRepliesWorker
 
     return unless @root_status&.should_fetch_replies?
 
-    @root_status.touch(:fetched_replies_at)
+    # Share one discovery budget (FetchRemoteStatusService::DISCOVERIES_PER_REQUEST)
+    # across everything fetched for this thread
+    options = options.merge('request_id' => options['request_id'] || "fetch_all_replies:#{@root_status.id}:#{jid || SecureRandom.hex(8)}")
 
+    # Fetching the root raises on failure, so that Sidekiq retries; only mark
+    # it once it succeeded, so that the retry is not skipped by the cooldown
     uris_to_fetch, n_pages = get_root_replies(@root_status.uri, options)
+    @root_status.update_column(:fetched_replies_at, Time.now.utc)
     return if uris_to_fetch.nil?
 
     fetched_uris = uris_to_fetch.clone.to_set
@@ -55,6 +60,12 @@ class ActivityPub::FetchAllRepliesWorker
     return if replies_collection_or_uri.nil?
 
     ActivityPub::FetchAllRepliesService.new.call(value_or_id(status), replies_collection_or_uri, max_pages: max_pages, request_id: options['request_id'])
+  rescue => e
+    # Only failures about the root post should make the whole walk fail
+    raise e if value_or_id(status) == @root_status.uri
+
+    Rails.logger.info { "FetchAllRepliesWorker - #{@root_status.uri}: Caught exception while fetching replies of #{value_or_id(status)}: #{e} - #{e.message}" }
+    nil
   end
 
   # @param parent_status [String, Hash] status URI, or the prefetched body of the Note object

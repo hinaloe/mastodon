@@ -66,16 +66,17 @@ class ActivityPub::FetchAllRepliesService < BaseService
     return collection_or_uri if collection_or_uri.is_a?(Hash)
     return if collection_or_uri.blank? || different_host?(collection_or_uri)
 
-    # Do not follow redirects, which could lead to another server
-    fetch_resource_without_id_validation(collection_or_uri, nil, true, allow_redirects: false)
+    # Do not follow redirects, which could lead to another server. A page
+    # that cannot be fetched is skipped rather than stopping the whole walk.
+    fetch_resource_without_id_validation(collection_or_uri, nil, false, allow_redirects: false)
   end
 
   def filter_replies(items)
-    uris = items.map { |item| value_or_id(item) }.grep(String)
+    uris = items.map { |item| value_or_id(item) }.grep(String).reject { |uri| blocked_domain?(uri) }
 
     # Also refresh the known replies we do not get updates for
     parent_id = Status.where(uri: @status_uri).pick(:id)
-    uris.concat(Status.where.not(uri: uris).where(in_reply_to_id: parent_id).unsubscribed.pluck(:uri)) unless parent_id.nil?
+    uris.concat(Status.where.not(uri: uris).where(in_reply_to_id: parent_id).unsubscribed.pluck(:uri).uniq) unless parent_id.nil?
 
     # Do not fetch replies that are local, new, or recently checked
     dont_update = Status.where(uri: uris).should_not_fetch_replies.pluck(:uri)
@@ -83,9 +84,16 @@ class ActivityPub::FetchAllRepliesService < BaseService
     # Mark the replies we are about to refresh. Only touch posts we already
     # know as replies to this one, so that a collection cannot delay the
     # fetching of unrelated posts.
-    Status.where(uri: uris, in_reply_to_id: parent_id).should_fetch_replies.touch_all(:fetched_replies_at) unless parent_id.nil?
+    # Use update_all rather than touch, which would also change updated_at.
+    Status.where(uri: uris, in_reply_to_id: parent_id).should_fetch_replies.update_all(fetched_replies_at: Time.now.utc) unless parent_id.nil?
 
     (uris.uniq - dont_update).take(MAX_REPLIES)
+  end
+
+  def blocked_domain?(uri)
+    DomainBlock.suspend?(Addressable::URI.parse(uri).normalized_host)
+  rescue Addressable::URI::InvalidURIError
+    true
   end
 
   def different_host?(uri)

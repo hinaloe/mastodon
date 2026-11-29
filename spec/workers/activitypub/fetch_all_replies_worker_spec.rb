@@ -274,6 +274,28 @@ RSpec.describe ActivityPub::FetchAllRepliesWorker do
       end
     end
 
+    context 'when the replies of a nested reply cannot be fetched' do
+      before do
+        stub_request(:get, reply_note_uri).to_return(status: 500)
+      end
+
+      it 'still returns the other replies' do
+        got_uris = subject.perform(status.id)
+        expect(got_uris).to include(*top_items)
+      end
+    end
+
+    context 'when the root post cannot be fetched' do
+      before do
+        stub_request(:get, top_note_uri).to_raise(HTTP::ConnectionError)
+      end
+
+      it 'raises so that Sidekiq retries, without starting the cooldown' do
+        expect { subject.perform(status.id) }.to raise_error(HTTP::ConnectionError)
+        expect(status.reload.fetched_replies_at).to be_nil
+      end
+    end
+
     context 'when replies should not be fetched' do
       # ensure that we should not fetch by setting the status to be created in the debounce window
       let(:status) { Fabricate(:status, account: account, uri: top_note_uri, created_at: DateTime.now) }
