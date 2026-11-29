@@ -36,6 +36,7 @@ class Status < ApplicationRecord
   include Cacheable
   include StatusThreadingConcern
   include StatusSnapshotConcern
+  include StatusFetchRepliesConcern
   include RateLimitable
 
   rate_limit by: :account, family: :statuses
