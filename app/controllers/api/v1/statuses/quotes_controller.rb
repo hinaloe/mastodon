@@ -21,7 +21,14 @@ class Api::V1::Statuses::QuotesController < Api::BaseController
 
     RevokeQuoteService.new.call(@quote)
 
-    render json: @quote.status, serializer: REST::StatusSerializer
+    # Unlike upstream, do not expose a quoting post the author of the quoted
+    # post may not see (which should not happen, as accepting a quote gives
+    # them access to it); respond with an empty object instead
+    if StatusPolicy.new(current_account, @quote.status).show?
+      render json: @quote.status, serializer: REST::StatusSerializer
+    else
+      render json: {}
+    end
   end
 
   private
@@ -33,9 +40,11 @@ class Api::V1::Statuses::QuotesController < Api::BaseController
     not_found
   end
 
-  # The quote is designated by the id of the quoting post, as upstream does
+  # The quote is designated by the id of the quoting post, as upstream does.
+  # Unlike upstream, which also rejects pending quotes this way, only
+  # accepted quotes can be revoked.
   def set_quote
-    @quote = @status.quotes.find_by!(status_id: params[:id])
+    @quote = @status.quotes.accepted.find_by!(status_id: params[:id])
   end
 
   def load_statuses

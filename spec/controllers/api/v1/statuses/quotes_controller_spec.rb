@@ -117,6 +117,29 @@ RSpec.describe Api::V1::Statuses::QuotesController, type: :controller do
       end
     end
 
+    context 'with a pending quote' do
+      let!(:quote) { Fabricate(:quote, quoted_status: status, state: :pending) }
+
+      it 'returns http not found' do
+        post :revoke, params: { status_id: status.id, id: quote.status.id }
+
+        expect(response).to have_http_status(404)
+        expect(quote.reload).to be_pending
+      end
+    end
+
+    context 'with a quoting post the author cannot see' do
+      let!(:quote) { Fabricate(:quote, status: Fabricate(:status, visibility: :private), quoted_status: status, state: :accepted) }
+
+      it 'revokes the quote without exposing the quoting post' do
+        post :revoke, params: { status_id: status.id, id: quote.status.id }
+
+        expect(response).to have_http_status(200)
+        expect(quote.reload).to be_revoked
+        expect(body_as_json).to eq({})
+      end
+    end
+
     context 'with a post quoting another post' do
       it 'returns http not found' do
         post :revoke, params: { status_id: status.id, id: Fabricate(:quote, quoted_status: Fabricate(:status, account: user.account), state: :accepted).status.id }
