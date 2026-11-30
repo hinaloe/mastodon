@@ -40,8 +40,8 @@ class EmailDomainBlock < ApplicationRecord
         end
       end
 
-      TagManager.instance.normalize_domain(domain) if domain.present?
-    rescue Addressable::URI::InvalidURIError
+      TagManager.instance.normalize_domain(domain.strip) if domain.present?
+    rescue Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
       nil
     end
 
@@ -51,11 +51,20 @@ class EmailDomainBlock < ApplicationRecord
 
     blocked = domains.any?(&:nil?)
 
-    where(domain: domains).find_each do |block|
+    where(domain: domains.compact.flat_map { |domain| domain_variants(domain) }.uniq).find_each do |block|
       blocked = true
       block.history.add(attempt_ip) if attempt_ip.present?
     end
 
     blocked
+  end
+
+  # A block also covers the subdomains of the blocked domain, so look up
+  # the domain itself and each of its parent domains:
+  # "mail.example.com" => ["mail.example.com", "example.com", "com"]
+  def self.domain_variants(domain)
+    segments = domain.split('.')
+
+    Array.new(segments.size) { |i| segments[i..].join('.') }
   end
 end
