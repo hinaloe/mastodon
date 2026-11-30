@@ -19,7 +19,11 @@
     .fields-row__column.fields-group.fields-row__column-6
       = f.input :header, wrapper: :with_label, input_html: { accept: AccountHeader::IMAGE_MIME_TYPES.join(',') }, hint: picture_hint(t('simple_form.hints.defaults.header', dimensions: '1500x500', size: number_to_human_size(AccountHeader::LIMIT)), @account.header)
 
+      = f.input :header_description, wrapper: :with_label, input_html: { maxlength: MediaAttachment::MAX_DESCRIPTION_LENGTH }, hint: t('simple_form.hints.defaults.image_description')
+
       = f.input :avatar, wrapper: :with_label, input_html: { accept: AccountAvatar::IMAGE_MIME_TYPES.join(',') }, hint: picture_hint(t('simple_form.hints.defaults.avatar', dimensions: '400x400', size: number_to_human_size(AccountAvatar::LIMIT)), @account.avatar)
+
+      = f.input :avatar_description, wrapper: :with_label, input_html: { maxlength: MediaAttachment::MAX_DESCRIPTION_LENGTH }, hint: t('simple_form.hints.defaults.image_description')
 
   %hr.spacer/
 
@@ -31,6 +35,9 @@
 
   .fields-group
     = f.input :discoverable, as: :boolean, wrapper: :with_label, hint: t('simple_form.hints.defaults.discoverable'), recommended: true
+
+  .fields-group
+    = f.input :indexable, as: :boolean, wrapper: :with_label, hint: t('simple_form.hints.defaults.indexable')
 
   .fields-group
     = f.input :hide_collections, as: :boolean, wrapper: :with_label, label: t('simple_form.labels.defaults.setting_hide_network'), hint: t('simple_form.hints.defaults.setting_hide_network')

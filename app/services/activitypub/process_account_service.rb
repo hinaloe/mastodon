@@ -131,6 +131,8 @@ class ActivityPub::ProcessAccountService < BaseService
     @account.fields                  = property_values || {}
     @account.also_known_as           = as_array(@json['alsoKnownAs'] || []).take(Account::ALSO_KNOWN_AS_HARD_LIMIT).map { |item| value_or_id(item) }
     @account.discoverable            = @json['discoverable'] || false
+    @account.indexable               = @json['indexable'] || false
+    @account.memorial                = @json['memorial'] || false
   end
 
   def set_fetchable_key!
@@ -139,12 +141,16 @@ class ActivityPub::ProcessAccountService < BaseService
 
   def set_fetchable_attributes!
     begin
-      @account.avatar_remote_url = image_url('icon') || '' unless skip_download?
+      avatar_url, avatar_description = image_url_and_description('icon')
+      @account.avatar_remote_url  = avatar_url || '' unless skip_download?
+      @account.avatar_description = avatar_description || ''
     rescue Mastodon::UnexpectedResponseError, HTTP::TimeoutError, HTTP::ConnectionError, OpenSSL::SSL::SSLError
       RedownloadAvatarWorker.perform_in(rand(30..600).seconds, @account.id)
     end
     begin
-      @account.header_remote_url = image_url('image') || '' unless skip_download?
+      header_url, header_description = image_url_and_description('image')
+      @account.header_remote_url  = header_url || '' unless skip_download?
+      @account.header_description = header_description || ''
     rescue Mastodon::UnexpectedResponseError, HTTP::TimeoutError, HTTP::ConnectionError, OpenSSL::SSL::SSLError
       RedownloadHeaderWorker.perform_in(rand(30..600).seconds, @account.id)
     end
@@ -205,7 +211,7 @@ class ActivityPub::ProcessAccountService < BaseService
     end
   end
 
-  def image_url(key)
+  def image_url_and_description(key)
     value = first_of_value(@json[key])
 
     return if value.nil?
@@ -215,10 +221,18 @@ class ActivityPub::ProcessAccountService < BaseService
       return if value.nil?
     end
 
-    # The url of an Image may itself be a Link object or a list of them
-    value = first_of_value(value['url']) if value.is_a?(Hash) && (value['type'].nil? || equals_or_includes?(value['type'], 'Image'))
-    value = value['href'] if value.is_a?(Hash)
-    value if value.is_a?(String)
+    if value.is_a?(Hash) && (value['type'].nil? || equals_or_includes?(value['type'], 'Image'))
+      # The url of an Image may itself be a Link object or a list of them
+      url = first_of_value(value['url'])
+      url = url['href'] if url.is_a?(Hash)
+      description = first_lang_string(value, 'summary').presence || first_lang_string(value, 'name').presence
+      description = nil unless description.is_a?(String)
+      description = description.strip[0...MediaAttachment::MAX_DESCRIPTION_HARD_LENGTH_LIMIT] if description.present?
+    else
+      url = value.is_a?(Hash) ? value['href'] : value
+    end
+
+    [url, description] if url.is_a?(String)
   end
 
   def public_key

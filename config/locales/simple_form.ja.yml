@@ -41,7 +41,9 @@ ja:
         email: 確認のメールが送信されます
         fields: プロフィールに表として4つまでの項目を表示することができます
         header: "%{size}までのPNG、GIF、WebP、JPGが利用可能です。 %{dimensions}pxまで縮小されます"
+        image_description: 画像を見られない人のための説明です。ほかのサーバーにも送られます
         inbox_url: 使用したいリレーサーバーのトップページからURLをコピーします
+        indexable: "「公開」で送信された投稿が、ほかの Mastodon サーバーの検索結果にヒットするようになります。ここのチェック状態にかかわらず、ほかのユーザーにブーストやお気に入り登録された投稿はそのユーザーから検索されることがあります。"
         irreversible: フィルターが後で削除されても、除外された投稿は元に戻せなくなります
         locale: ユーザーインターフェース、メールやプッシュ通知の言語
         locked: フォロワーを手動で承認する必要があります
@@ -126,6 +128,7 @@ ja:
       defaults:
         autofollow: 招待から参加後、あなたをフォロー
         avatar: アイコン
+        avatar_description: アイコンの代替テキスト
         bot: これはBOTアカウントです
         chosen_languages: 表示する言語
         confirm_new_password: 新しいパスワード（確認用）
@@ -139,8 +142,10 @@ ja:
         expires_in: 有効期限
         fields: プロフィール補足情報
         header: ヘッダー
+        header_description: ヘッダーの代替テキスト
         honeypot: "%{label} (入力しない)"
         inbox_url: リレーサーバーの inbox URL
+        indexable: 公開投稿を検索できるようにする
         irreversible: 隠すのではなく除外する
         locale: 言語
         locked: 承認制アカウントにする

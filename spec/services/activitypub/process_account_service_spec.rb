@@ -30,6 +30,33 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
     end
   end
 
+  context 'with search indexing consent, memorial state and image descriptions' do
+    let(:payload) do
+      {
+        id: 'https://foo.test',
+        type: 'Actor',
+        inbox: 'https://foo.test/inbox',
+        indexable: true,
+        memorial: true,
+        icon: { type: 'Image', url: 'https://foo.test/icon.png', summary: 'A cat' },
+        image: { type: 'Image', url: 'https://foo.test/header.png', name: 'A field' },
+      }.with_indifferent_access
+    end
+
+    before do
+      stub_request(:get, 'https://foo.test/icon.png').to_return(request_fixture('avatar.txt'))
+      stub_request(:get, 'https://foo.test/header.png').to_return(request_fixture('avatar.txt'))
+    end
+
+    it 'stores them' do
+      account = subject.call('alice', 'example.com', payload)
+      expect(account.indexable).to be true
+      expect(account.memorial).to be true
+      expect(account.avatar_description).to eq 'A cat'
+      expect(account.header_description).to eq 'A field'
+    end
+  end
+
   context 'with images whose url is a Link object' do
     let(:payload) do
       {
@@ -44,6 +71,26 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
     before do
       stub_request(:get, 'https://foo.test/icon.png').to_return(request_fixture('avatar.txt'))
       stub_request(:get, 'https://foo.test/header.png').to_return(request_fixture('avatar.txt'))
+    end
+
+    context 'when the image description is not a string' do
+      let(:payload) do
+        {
+          id: 'https://foo.test',
+          type: 'Actor',
+          inbox: 'https://foo.test/inbox',
+          icon: { type: 'Image', url: 'https://foo.test/icon.png', summary: { '@value' => 123 } },
+        }.with_indifferent_access
+      end
+
+      before do
+        stub_request(:get, 'https://foo.test/icon.png').to_return(request_fixture('avatar.txt'))
+      end
+
+      it 'ignores the description' do
+        account = subject.call('alice', 'example.com', payload)
+        expect(account.avatar_description).to eq ''
+      end
     end
 
     context 'when the image has no type' do
