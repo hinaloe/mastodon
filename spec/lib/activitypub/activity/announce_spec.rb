@@ -47,6 +47,14 @@ RSpec.describe ActivityPub::Activity::Announce do
         end
       end
 
+      context 'without an object' do
+        let(:object_json) { nil }
+
+        it 'does not create a reblog' do
+          expect(sender.statuses.count).to eq 0
+        end
+      end
+
       context 'an unknown status' do
         let(:object_json) { 'https://example.com/actor/hello-world' }
 

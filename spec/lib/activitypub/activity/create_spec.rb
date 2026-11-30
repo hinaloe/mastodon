@@ -948,6 +948,46 @@ RSpec.describe ActivityPub::Activity::Create do
       end
     end
 
+    context 'with a mention of an account on an unreachable server' do
+      subject { described_class.new(json, sender) }
+
+      let(:unreachable_uri) { 'https://unreachable.example/actor' }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      let(:object_json) do
+        {
+          id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+          type: 'Note',
+          content: 'Lorem ipsum',
+          tag: [
+            {
+              type: 'Mention',
+              href: unreachable_uri,
+            },
+          ],
+        }
+      end
+
+      before do
+        stub_request(:get, unreachable_uri).to_raise(HTTP::ConnectionError)
+        subject.perform
+      end
+
+      it 'creates the status anyway' do
+        expect(sender.statuses.first).to_not be_nil
+      end
+
+      it 'queues the mention to be resolved later' do
+        expect(MentionResolveWorker).to have_enqueued_sidekiq_job(sender.statuses.first.id, unreachable_uri, anything)
+      end
+    end
+
     context 'when the sender has no relevance to local activity' do
       subject { described_class.new(json, sender, delivery: true) }
 

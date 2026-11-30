@@ -71,7 +71,7 @@ RSpec.describe ActivityPub::FetchRemoteStatusService, type: :service do
 
         expect(status).to_not be_nil
         expect(status.url).to eq "https://foo.bar/watch?v=12345"
-        expect(strip_tags(status.text)).to eq "Nyan Cat 10 hours remixhttps://foo.bar/watch?v=12345"
+        expect(strip_tags(status.text)).to eq "Nyan Cat 10 hours remix\n\nhttps://foo.bar/watch?v=12345"
       end
     end
 
@@ -104,7 +104,7 @@ RSpec.describe ActivityPub::FetchRemoteStatusService, type: :service do
 
         expect(status).to_not be_nil
         expect(status.url).to eq "https://foo.bar/watch?v=12345"
-        expect(strip_tags(status.text)).to eq "Nyan Cat 10 hours remixhttps://foo.bar/watch?v=12345"
+        expect(strip_tags(status.text)).to eq "Nyan Cat 10 hours remix\n\nhttps://foo.bar/watch?v=12345"
       end
     end
 
@@ -125,7 +125,29 @@ RSpec.describe ActivityPub::FetchRemoteStatusService, type: :service do
         expect(status).to_not be_nil
         expect(status.url).to eq "https://foo.bar/@foo/1234"
         # strip_tags keeps HTML entities since Rails 8.0 (same expectation as upstream)
-        expect(strip_tags(status.text)).to eq "Let&#39;s change the worldhttps://foo.bar/@foo/1234"
+        expect(strip_tags(status.text)).to eq "Let&#39;s change the world\n\nhttps://foo.bar/@foo/1234"
+      end
+    end
+
+    context 'with Article object that contains a HTML summary' do
+      let(:object) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'https://foo.bar/blog/future-of-the-fediverse',
+          type: 'Article',
+          name: 'Future of the Fediverse',
+          summary: '<p>Guest article by <strong>John Mastodon</strong></p><p>The fediverse is great reading this you will find out why!</p>',
+          content: 'Long article that is not converted',
+          attributedTo: ActivityPub::TagManager.instance.uri_for(sender),
+        }
+      end
+
+      it 'keeps the summary as HTML under the title' do
+        status = sender.statuses.first
+
+        expect(status).to_not be_nil
+        expect(status.text).to start_with "<h2>#{object[:name]}</h2>\n\n#{object[:summary]}\n\n"
+        expect(status.text).to include "href=\"#{object[:id]}\""
       end
     end
 
