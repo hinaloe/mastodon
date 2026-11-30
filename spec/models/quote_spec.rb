@@ -42,6 +42,14 @@ RSpec.describe Quote do
     end
   end
 
+  describe 'ids' do
+    it 'uses timestamp-based ids, which are not sequential' do
+      quote = Fabricate(:quote)
+
+      expect(quote.id).to be > Mastodon::Snowflake.id_at(1.minute.ago, with_random: false)
+    end
+  end
+
   describe '#accept!' do
     let(:quote) { described_class.create!(status: status, quoted_status: quoted_status) }
 
@@ -49,6 +57,23 @@ RSpec.describe Quote do
       quote.accept!(approval_uri: 'https://quoted.example.com/approvals/1')
 
       expect(quote.reload).to have_attributes(state: 'accepted', approval_uri: 'https://quoted.example.com/approvals/1')
+    end
+  end
+
+  describe '#accept! of a revoked quote' do
+    it 'keeps a quote of a local post revoked' do
+      quote = described_class.create!(status: status, quoted_status: Fabricate(:status), state: :revoked)
+
+      expect(quote.accept!).to be false
+      expect(quote.reload.state).to eq 'revoked'
+    end
+
+    it 'accepts a quote of a remote post again' do
+      quote = described_class.create!(status: status, quoted_status: quoted_status, state: :revoked)
+
+      quote.accept!(approval_uri: 'https://quoted.example.com/approvals/2')
+
+      expect(quote.reload).to have_attributes(state: 'accepted', approval_uri: 'https://quoted.example.com/approvals/2')
     end
   end
 

@@ -83,6 +83,7 @@ Rails.application.routes.draw do
     resource :claim, only: [:create], module: :activitypub
     resources :collections, only: [:show], module: :activitypub
     resource :followers_synchronization, only: [:show], module: :activitypub
+    resources :quote_authorizations, only: [:show], module: :activitypub
   end
 
   resource :inbox, only: [:create], module: :activitypub
@@ -366,6 +367,11 @@ Rails.application.routes.draw do
         scope module: :statuses do
           resources :reblogged_by, controller: :reblogged_by_accounts, only: :index
           resources :favourited_by, controller: :favourited_by_accounts, only: :index
+          resources :quotes, only: :index do
+            member do
+              post :revoke
+            end
+          end
           resource :reblog, only: :create
           post :unreblog, to: 'reblogs#destroy'
 

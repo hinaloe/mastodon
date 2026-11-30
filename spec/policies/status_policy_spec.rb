@@ -125,6 +125,69 @@ RSpec.describe StatusPolicy, type: :model do
     end
   end
 
+  permissions :quote? do
+    let(:status) { Fabricate(:status, account: alice, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+
+    it 'grants access when the policy allows anyone' do
+      expect(subject).to permit(bob, status)
+    end
+
+    it 'denies access when there is no viewer' do
+      expect(subject).to_not permit(nil, status)
+    end
+
+    it 'grants access to the author even if nobody else is allowed' do
+      status.update!(quote_approval_policy: 0)
+
+      expect(subject).to permit(alice, status)
+    end
+
+    it 'denies access to others if nobody else is allowed' do
+      status.update!(quote_approval_policy: 0)
+
+      expect(subject).to_not permit(bob, status)
+    end
+
+    it 'grants access to followers when only followers are allowed' do
+      status.update!(quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:followers] << 16)
+      bob.follow!(alice)
+
+      expect(subject).to permit(bob, status)
+    end
+
+    it 'denies access to non-followers when only followers are allowed' do
+      status.update!(quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:followers] << 16)
+
+      expect(subject).to_not permit(bob, status)
+    end
+
+    it 'denies access when the viewer blocks the author' do
+      bob.block!(alice)
+
+      expect(subject).to_not permit(bob, status)
+    end
+
+    it 'denies access when the author blocks the viewer' do
+      alice.block!(bob)
+
+      expect(subject).to_not permit(bob, status)
+    end
+
+    it 'denies access to a followers-only post even for followers' do
+      status.update!(visibility: :private, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:followers] << 16)
+      bob.follow!(alice)
+
+      expect(subject).to_not permit(bob, status)
+    end
+
+    it 'denies access to a direct post even when mentioned' do
+      status.update!(visibility: :direct)
+      status.mentions.create!(account: bob)
+
+      expect(subject).to_not permit(bob, status)
+    end
+  end
+
   permissions :index? do
     it 'grants access if staff' do
       expect(subject).to permit(admin.account)

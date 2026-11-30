@@ -85,6 +85,21 @@ class ActivityPub::TagManager
     target.local? ? account_followers_url(target) : target.followers_url.presence
   end
 
+  def following_uri_for(target)
+    raise ArgumentError, 'target must be a local account' unless target.local?
+
+    account_following_index_url(target)
+  end
+
+  # URI of the `QuoteAuthorization` of a quote (FEP-044f). For quotes of local
+  # posts, it is only served once the quote has been accepted.
+  def approval_uri_for(quote, check_approval: true)
+    return quote.approval_uri unless quote.quoted_account&.local?
+    return if check_approval && !quote.accepted?
+
+    account_quote_authorization_url(quote.quoted_account, quote)
+  end
+
   # Primary audience of a status
   # Public statuses go out to primarily the public collection
   # Unlisted and private statuses go out primarily to the followers collection

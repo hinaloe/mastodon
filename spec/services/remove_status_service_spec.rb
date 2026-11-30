@@ -108,4 +108,68 @@ RSpec.describe RemoveStatusService, type: :service do
       )).to have_been_made.once
     end
   end
+
+  context 'when removed status is a remote post quoting a local post' do
+    let!(:quoted_status) { Fabricate(:status, account: alice) }
+    let!(:status) { Fabricate(:status, account: bill, uri: 'http://example2.com/statuses/1') }
+    let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted) }
+
+    it 'removes the quote without sending anything' do
+      subject.call(status)
+
+      expect(Quote.exists?(quote.id)).to be false
+      expect(a_request(:post, %r{/inbox})).to_not have_been_made
+    end
+
+    context 'when the post is not removed permanently' do
+      it 'revokes the quote without sending anything' do
+        subject.call(status, preserve: true)
+
+        expect(quote.reload).to be_revoked
+        expect(a_request(:post, %r{/inbox})).to_not have_been_made
+      end
+    end
+  end
+
+  context 'when removed status is a local post quoting a local post' do
+    let!(:quoted_status) { Fabricate(:status, account: jeff) }
+    let!(:status) { Fabricate(:status, account: alice) }
+    let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted) }
+
+    it 'sends a Delete of the authorization' do
+      subject.call(status)
+
+      expect(Quote.exists?(quote.id)).to be false
+      expect(a_request(:post, 'http://example.com/inbox').with(
+        body: hash_including({
+          'type' => 'Delete',
+          'object' => hash_including({
+            'type' => 'QuoteAuthorization',
+            'interactingObject' => ActivityPub::TagManager.instance.uri_for(status),
+          }),
+        })
+      )).to have_been_made.once
+    end
+  end
+
+  context 'when removed status is a local post that has been quoted' do
+    let!(:status) { Fabricate(:status, account: alice) }
+    let!(:quoter) { Fabricate(:account, username: 'quoter', protocol: :activitypub, domain: 'quoter.example', inbox_url: 'http://quoter.example/inbox') }
+
+    before do
+      stub_request(:post, 'http://quoter.example/inbox').to_return(status: 200)
+      Fabricate(:quote, status: Fabricate(:status, account: quoter, uri: 'http://quoter.example/statuses/1'), quoted_status: status, state: :accepted)
+    end
+
+    it 'sends the Delete activity to the quoting account' do
+      subject.call(status)
+
+      expect(a_request(:post, 'http://quoter.example/inbox').with(
+        body: hash_including({
+          'type' => 'Delete',
+          'object' => hash_including({ 'type' => 'Tombstone', 'id' => ActivityPub::TagManager.instance.uri_for(status) }),
+        })
+      )).to have_been_made.once
+    end
+  end
 end

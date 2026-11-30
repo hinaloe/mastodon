@@ -618,6 +618,38 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       stub_request(:get, approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.to_json)
     end
 
+    context 'when an accepted quote of a local post is updated with its authorization' do
+      let(:local_quoted_status) { Fabricate(:status, account: Fabricate(:account), quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: local_quoted_status, state: :accepted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: ActivityPub::TagManager.instance.uri_for(local_quoted_status), quoteAuthorization: ActivityPub::TagManager.instance.approval_uri_for(quote) } }
+
+      it 'keeps the quote accepted' do
+        subject.call(status, json)
+
+        expect(quote.reload).to have_attributes(approval_uri: nil, state: 'accepted')
+      end
+    end
+
+    context 'when an accepted quote of a local post is changed to quote another post' do
+      let(:local_quoted_status) { Fabricate(:status, account: Fabricate(:account), quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: local_quoted_status, state: :accepted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      before do
+        allow(RevokeQuoteService).to receive(:new).and_call_original
+      end
+
+      it 'drops the old quote without broadcasting a revocation, and verifies the new one' do
+        subject.call(status, json)
+
+        expect(RevokeQuoteService).to_not have_received(:new)
+        expect(Quote.exists?(quote.id)).to be false
+        expect(status.reload.quote).to have_attributes(quoted_status: quoted_status, approval_uri: approval_uri, state: 'accepted')
+      end
+    end
+
     context 'when an unverified quote adds an approval link through an implicit update' do
       let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: nil) }
       let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }

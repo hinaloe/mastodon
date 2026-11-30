@@ -20,6 +20,8 @@
 # A post quoting another post (FEP-044f). Only remote quote posts are
 # received for now; the quote is shown once the quoted account approved it.
 class Quote < ApplicationRecord
+  include Paginable
+
   enum :state,
        { pending: 0, accepted: 1, rejected: 2, revoked: 3, deleted: 4 },
        validate: true
@@ -40,6 +42,9 @@ class Quote < ApplicationRecord
   # The approval URI is only stored once it has been verified, so that an
   # unverified post cannot claim somebody else's authorization
   def accept!(approval_uri: nil)
+    # A quote of a local post its author revoked stays revoked
+    return false if revoked? && quoted_account&.local?
+
     if approval_uri.present?
       update!(state: :accepted, approval_uri: approval_uri)
     else
@@ -61,6 +66,20 @@ class Quote < ApplicationRecord
     accepted? || !legacy?
   end
 
+  # Gives the quoted account access to a quoting post they could not see
+  # otherwise, such as a followers-only one, once they approved the quote
+  def ensure_quoted_access
+    status.mentions.create!(account: quoted_account, silent: true)
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+    nil
+  end
+
+  # Activities about quotes, such as the deletion of a `QuoteAuthorization`,
+  # are always signed
+  def sign?
+    true
+  end
+
   private
 
   def reset_parent_cache!
@@ -68,7 +87,8 @@ class Quote < ApplicationRecord
   end
 
   def set_accounts
-    self.account = status.account
+    # The quoting post is not loaded when it has been soft-deleted
+    self.account = status.account if status.present?
     self.quoted_account = quoted_status&.account
   end
 

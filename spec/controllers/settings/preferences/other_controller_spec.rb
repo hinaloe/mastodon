@@ -42,5 +42,12 @@ describe Settings::Preferences::OtherController do
       expect(user.settings['boost_modal']).to be true
       expect(user.settings['delete_modal']).to be false
     end
+
+    it 'updates the default quote policy' do
+      put :update, params: { user: { setting_default_quote_policy: 'followers' } }
+
+      expect(response).to redirect_to(settings_preferences_other_path)
+      expect(user.reload.setting_default_quote_policy).to eq 'followers'
+    end
   end
 end

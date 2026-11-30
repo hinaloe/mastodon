@@ -300,6 +300,11 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
       if @status.quote.present?
         # If the quoted post has changed, discard the old object and create a new one
         if @status.quote.quoted_status.present? && ActivityPub::TagManager.instance.uri_for(@status.quote.quoted_status) != quote_uri
+          # Unlike upstream, do not send a Delete of the QuoteAuthorization to
+          # everyone reached by the quoted post: the author of the quoting post
+          # changed it themselves, and the authorization stops being served
+          # (404) once the quote is destroyed. This avoids an amplification
+          # through repeated remote edits, as in RemoveStatusService.
           @status.quote.destroy
           @status.association(:quote).reset
           quote = Quote.create(status: @status, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)

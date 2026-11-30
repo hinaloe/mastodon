@@ -277,6 +277,18 @@ RSpec.describe User, type: :model do
     end
   end
 
+  describe '#setting_default_quote_policy' do
+    it 'lets anyone quote by default' do
+      expect(Fabricate(:user).setting_default_quote_policy).to eq 'public'
+    end
+
+    it 'returns the configured policy' do
+      user = Fabricate(:user)
+      user.settings[:default_quote_policy] = 'nobody'
+      expect(user.setting_default_quote_policy).to eq 'nobody'
+    end
+  end
+
   describe 'whitelist' do
     around(:each) do |example|
       old_whitelist = Rails.configuration.x.email_domains_whitelist

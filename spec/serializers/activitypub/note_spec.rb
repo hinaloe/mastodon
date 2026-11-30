@@ -47,3 +47,54 @@ describe ActivityPub::NoteSerializer do
     expect(subject['replies']['first']['items']).to_not include(reply5.uri)
   end
 end
+
+describe ActivityPub::NoteSerializer, 'interactionPolicy' do
+  subject { JSON.parse(ActiveModelSerializers::SerializableResource.new(status, serializer: ActivityPub::NoteSerializer, adapter: ActivityPub::Adapter).to_json) }
+
+  let(:account) { Fabricate(:account) }
+
+  context 'when anyone can quote the post' do
+    let(:status) { Fabricate(:status, account: account, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+
+    it 'approves quotes from anyone automatically' do
+      expect(subject['interactionPolicy']).to eq({ 'canQuote' => { 'automaticApproval' => ['https://www.w3.org/ns/activitystreams#Public'] } })
+    end
+
+    it 'defines the GoToSocial terms' do
+      expect(subject['@context']).to include(a_hash_including('interactionPolicy' => anything, 'canQuote' => anything, 'automaticApproval' => anything))
+    end
+  end
+
+  context 'when followers can quote the post' do
+    let(:status) { Fabricate(:status, account: account, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:followers] << 16) }
+
+    it 'approves quotes from followers automatically' do
+      expect(subject['interactionPolicy']).to eq({ 'canQuote' => { 'automaticApproval' => [ActivityPub::TagManager.instance.followers_uri_for(account)] } })
+    end
+  end
+
+  context 'when nobody can quote the post' do
+    let(:status) { Fabricate(:status, account: account, quote_approval_policy: 0) }
+
+    it 'only approves quotes from the author' do
+      expect(subject['interactionPolicy']).to eq({ 'canQuote' => { 'automaticApproval' => [ActivityPub::TagManager.instance.uri_for(account)] } })
+    end
+  end
+
+  context 'when the post is followers-only' do
+    let(:status) { Fabricate(:status, account: account, visibility: :private, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+
+    it 'only approves quotes from the author' do
+      expect(subject['interactionPolicy']).to eq({ 'canQuote' => { 'automaticApproval' => [ActivityPub::TagManager.instance.uri_for(account)] } })
+    end
+  end
+
+  context 'when the post is remote' do
+    let(:account) { Fabricate(:account, domain: 'example.com') }
+    let(:status) { Fabricate(:status, account: account, uri: 'https://example.com/statuses/1', quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+
+    it 'does not announce a policy' do
+      expect(subject).to_not have_key('interactionPolicy')
+    end
+  end
+end

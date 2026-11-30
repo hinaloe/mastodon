@@ -1475,6 +1475,10 @@ en:
         one: "%{count} vote"
         other: "%{count} votes"
       vote: Vote
+    quote_policies:
+      followers: Followers only
+      nobody: Just me
+      public: Anyone
     show_more: Show more
     show_newer: Show newer
     show_older: Show older

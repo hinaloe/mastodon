@@ -35,6 +35,20 @@ describe UserSettingsDecorator do
       expect(user.settings['default_sensitive']).to eq true
     end
 
+    it 'updates the user settings value for the quote policy' do
+      values = { 'setting_default_quote_policy' => 'followers' }
+
+      settings.update(values)
+      expect(user.settings['default_quote_policy']).to eq 'followers'
+    end
+
+    it 'ignores unknown quote policies' do
+      values = { 'setting_default_quote_policy' => 'everyone' }
+
+      settings.update(values)
+      expect(user.settings['default_quote_policy']).to eq 'public'
+    end
+
     it 'updates the user settings value for unfollow modal' do
       values = { 'setting_unfollow_modal' => '0' }
 
