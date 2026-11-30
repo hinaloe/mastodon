@@ -26,7 +26,20 @@ class StatusRelationshipsPresenter
 
       @current_account_id = current_account_id
       @quoted_accounts    = quoted_statuses.map(&:account).uniq
+      @author_ids         = (statuses.map { |s| s.proper.account_id } + quoted_statuses.map(&:account_id)).uniq
     end
+  end
+
+  # Whether the current account follows the author of a post, and the other
+  # way around, to know whether it can quote the post, loaded at once for
+  # all the authors. Returns nil for posts of other authors.
+  def quote_policy_relations(status)
+    return if @author_ids.blank? || @author_ids.exclude?(status.account_id)
+
+    @quote_policy_relations ||= {
+      following: Account.following_map(@author_ids, @current_account_id),
+      followed_by: Account.followed_by_map(@author_ids, @current_account_id),
+    }
   end
 
   # Relations of the current account with the author of a quoted post, for

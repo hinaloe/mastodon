@@ -1001,6 +1001,11 @@
     }
   }
 
+  &__info {
+    margin-top: 6px;
+    color: $darker-text-color;
+  }
+
   &__reveal {
     display: inline;
     margin-left: 6px;
@@ -1324,6 +1329,7 @@
 }
 
 .detailed-status__favorites,
+.detailed-status__quotes,
 .detailed-status__reblogs {
   display: inline-block;
   font-weight: 500;
@@ -7895,6 +7901,52 @@ noscript {
       &--hidden {
         display: none;
       }
+    }
+  }
+}
+
+// The post quoted by the post being composed
+.quote-indicator {
+  border-radius: 4px;
+  margin-bottom: 10px;
+  background: $ui-primary-color;
+  padding: 10px;
+  color: $inverted-text-color;
+  flex: 0 2 auto;
+  overflow-y: auto;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 5px;
+    min-height: 24px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  &__cancel {
+    line-height: 24px;
+  }
+
+  .status__quote {
+    margin-top: 0;
+    color: $inverted-text-color;
+    border-color: darken($ui-primary-color, 10%);
+
+    &:hover,
+    &:focus {
+      background: lighten($ui-primary-color, 4%);
+    }
+
+    &__content a {
+      color: $lighter-text-color;
+    }
+
+    &__spoiler,
+    &__media,
+    &--unavailable {
+      color: $lighter-text-color;
     }
   }
 }

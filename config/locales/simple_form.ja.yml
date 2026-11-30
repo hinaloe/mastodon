@@ -218,6 +218,7 @@ ja:
         follow_request: フォローリクエストを受けた時
         mention: 返信が来た時
         pending_account: 新しいアカウントの承認が必要な時
+        quote: 投稿が引用された時
         reblog: 投稿がブーストされた時
         report: 新しい通報が送信された時
         trending_tag: 新しいトレンドのレビューをする必要がある時

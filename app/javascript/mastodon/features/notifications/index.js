@@ -11,6 +11,8 @@ import {
   mountNotifications,
   unmountNotifications,
   markNotificationsAsRead,
+  settingTypeOf,
+  filterIncludesType,
 } from '../../actions/notifications';
 import { submitMarkers } from '../../actions/markers';
 import { addColumn, removeColumn, moveColumn } from '../../actions/columns';
@@ -48,9 +50,9 @@ const getNotifications = createSelector([
     // used if user changed the notification settings after loading the notifications from the server
     // otherwise a list of notifications will come pre-filtered from the backend
     // we need to turn it off for FilterBar in order not to block ourselves from seeing a specific category
-    return notifications.filterNot(item => item !== null && excludedTypes.includes(item.get('type')));
+    return notifications.filterNot(item => item !== null && excludedTypes.includes(settingTypeOf(item.get('type'))));
   }
-  return notifications.filter(item => item === null || allowedType === item.get('type'));
+  return notifications.filter(item => item === null || filterIncludesType(allowedType, item.get('type')));
 });
 
 const mapStateToProps = state => ({

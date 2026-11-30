@@ -25,6 +25,7 @@ class Notification < ApplicationRecord
     'FollowRequest' => :follow_request,
     'Favourite'     => :favourite,
     'Poll'          => :poll,
+    'Quote'         => :quote,
   }.freeze
 
   TYPES = %i(
@@ -37,6 +38,8 @@ class Notification < ApplicationRecord
     poll
     update
     admin.sign_up
+    quote
+    quoted_update
   ).freeze
 
   TARGET_STATUS_INCLUDES_BY_TYPE = {
@@ -46,6 +49,8 @@ class Notification < ApplicationRecord
     favourite: [favourite: :status],
     poll: [poll: :status],
     update: :status,
+    quote: [quote: :status],
+    quoted_update: :status,
   }.freeze
 
   belongs_to :account, optional: true
@@ -58,6 +63,7 @@ class Notification < ApplicationRecord
   belongs_to :follow_request, foreign_key: 'activity_id', optional: true
   belongs_to :favourite,      foreign_key: 'activity_id', optional: true
   belongs_to :poll,           foreign_key: 'activity_id', optional: true
+  belongs_to :quote,          foreign_key: 'activity_id', optional: true
 
   validates :type, inclusion: { in: TYPES }
 
@@ -67,10 +73,14 @@ class Notification < ApplicationRecord
     @type ||= (super || LEGACY_TYPE_CLASS_MAP[activity_type]).to_sym
   end
 
+  # For `quote`, the post quoting the recipient's post. For `quoted_update`,
+  # the recipient's post quoting the edited post, as upstream does.
   def target_status
     case type
-    when :status, :update
+    when :status, :update, :quoted_update
       status
+    when :quote
+      quote&.status
     when :reblog
       status&.reblog
     when :favourite
@@ -120,8 +130,10 @@ class Notification < ApplicationRecord
         cached_status = cached_statuses_by_id[notification.target_status.id]
 
         case notification.type
-        when :status, :update
+        when :status, :update, :quoted_update
           notification.status = cached_status
+        when :quote
+          notification.quote.status = cached_status
         when :reblog
           notification.status.reblog = cached_status
         when :favourite
@@ -145,8 +157,16 @@ class Notification < ApplicationRecord
   def set_from_account
     return unless new_record?
 
+    # Edits of quoted posts are notified to those quoting them, on behalf of
+    # the author of the edited post
+    # The raw attribute is compared, as `type` would be memoized before it is set
+    if self[:type].to_s == 'quoted_update'
+      self.from_account_id = activity&.quote&.quoted_account_id
+      return
+    end
+
     case activity_type
-    when 'Status', 'Follow', 'Favourite', 'FollowRequest', 'Poll'
+    when 'Status', 'Follow', 'Favourite', 'FollowRequest', 'Poll', 'Quote'
       self.from_account_id = activity&.account_id
     when 'Mention'
       self.from_account_id = activity&.status&.account_id

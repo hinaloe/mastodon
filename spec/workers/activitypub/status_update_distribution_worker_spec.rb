@@ -41,4 +41,28 @@ describe ActivityPub::StatusUpdateDistributionWorker do
       end
     end
   end
+
+  describe '#perform with the time of a change which is not an edit' do
+    let(:updated_at) { Time.utc(2026, 11, 30, 12, 0, 0) }
+
+    before do
+      follower.follow!(status.account)
+    end
+
+    it 'delivers an update with that time to a never edited post' do
+      payloads = []
+      allow(ActivityPub::DeliveryWorker).to receive(:push_bulk) do |inboxes, &block|
+        payloads.concat(inboxes.map { |inbox| block.call(inbox) })
+      end
+
+      subject.perform(status.id, { 'updated_at' => updated_at.iso8601 })
+
+      json = Oj.load(payloads.first.first)
+      expect(json).to include(
+        'type' => 'Update',
+        'id' => "#{ActivityPub::TagManager.instance.uri_for(status)}#updates/#{updated_at.to_i}",
+        'published' => updated_at.iso8601
+      )
+    end
+  end
 end

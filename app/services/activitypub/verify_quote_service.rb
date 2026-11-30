@@ -35,8 +35,12 @@ class ActivityPub::VerifyQuoteService < BaseService
   # @param prefetched_approval [String, nil] Body of the `QuoteAuthorization`
   # @param request_id [String, nil]
   # @param depth [Integer, nil] Number of posts fetched synchronously so far
-  def call(quote, approval_uri, fetchable_quoted_uri: nil, prefetched_approval: nil, request_id: nil, depth: nil)
+  # @param keep_pending [Boolean] Do not reject the quote when the
+  #   authorization cannot be fetched, e.g. for the `Accept` of a request,
+  #   which a later `Accept` may still prove
+  def call(quote, approval_uri, fetchable_quoted_uri: nil, prefetched_approval: nil, request_id: nil, depth: nil, keep_pending: false)
     @request_id = request_id
+    @keep_pending = keep_pending
     @depth = depth || 0
     @quote = quote
     @approval_uri = approval_uri.presence || @quote.approval_uri
@@ -55,7 +59,10 @@ class ActivityPub::VerifyQuoteService < BaseService
     end
 
     @json = fetch_approval_object(@approval_uri, prefetched_body: prefetched_approval)
-    return quote.reject! if @json.nil?
+    if @json.nil?
+      quote.reject! unless @keep_pending
+      return
+    end
 
     @attributed_to = string_uri(first_of_value(@json['attributedTo']))
     return if @attributed_to.nil? || non_matching_uri_hosts?(@approval_uri, @attributed_to)
@@ -95,12 +102,18 @@ class ActivityPub::VerifyQuoteService < BaseService
   # of rejecting the quote, and do not follow redirects, as the document must
   # be served from the URI it claims
   def fetch_approval_document(uri)
-    fetch_resource_without_id_validation(uri, @quote.account.followers.local.first, true, allow_redirects: false)
+    fetch_resource_without_id_validation(uri, signing_account, true, allow_redirects: false)
   rescue Mastodon::UnexpectedResponseError => e
     # Redirects are never followed, so retrying would not help
     raise unless redirect_response?(e.response)
 
     nil
+  end
+
+  # The authorization of a quote may only be served to those who can see the
+  # quoting post, which its author always can
+  def signing_account
+    @quote.account.local? ? @quote.account : @quote.account.followers.local.first
   end
 
   def redirect_response?(response)

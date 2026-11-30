@@ -45,6 +45,9 @@ import {
   COMPOSE_CHANGE_MEDIA_DESCRIPTION,
   COMPOSE_CHANGE_MEDIA_FOCUS,
   COMPOSE_SET_STATUS,
+  COMPOSE_QUOTE,
+  COMPOSE_QUOTE_CANCEL,
+  COMPOSE_QUOTE_POLICY_CHANGE,
 } from '../actions/compose';
 import { TIMELINE_DELETE } from '../actions/timelines';
 import { STORE_HYDRATE } from '../actions/store';
@@ -81,6 +84,9 @@ const initialState = ImmutableMap({
   default_privacy: 'public',
   default_sensitive: false,
   default_language: 'en',
+  quoted_status_id: null,
+  quote_policy: 'public',
+  default_quote_policy: 'public',
   resetFileKey: Math.floor((Math.random() * 0x10000)),
   idempotencyKey: null,
   tagHistory: ImmutableList(),
@@ -123,8 +129,22 @@ function clearAll(state) {
     map.set('language', state.get('default_language'));
     map.update('media_attachments', list => list.clear());
     map.set('poll', null);
+    map.set('quoted_status_id', null);
+    map.set('quote_policy', state.get('default_quote_policy'));
     map.set('idempotencyKey', uuid());
   });
+};
+
+// Mastodon-authored posts can be expected to have at most one automatic
+// approval policy, as upstream notes
+const quotePolicyOf = status => status.getIn(['quote_approval', 'automatic', 0]) || 'nobody';
+
+// The id of the post quoted by a status, which is the normalized status
+// itself or one with its relations
+const quotedStatusIdOf = status => {
+  const quotedStatus = status.getIn(['quote', 'quoted_status'], null);
+
+  return quotedStatus && typeof quotedStatus === 'object' ? quotedStatus.get('id') : quotedStatus;
 };
 
 function appendMedia(state, media, file) {
@@ -314,6 +334,32 @@ export default function compose(state = initialState, action) {
     return state
       .set('privacy', action.value)
       .set('idempotencyKey', uuid());
+  case COMPOSE_QUOTE:
+    return state.withMutations(map => {
+      map.set('quoted_status_id', action.status.get('id'));
+      map.set('focusDate', new Date());
+      map.set('caretPosition', null);
+      map.set('idempotencyKey', uuid());
+
+      // Keep the content warning of the quoted post, as upstream does
+      if (!state.get('spoiler') && action.status.get('spoiler_text')) {
+        map.set('spoiler', true);
+        map.set('spoiler_text', action.status.get('spoiler_text'));
+      }
+
+      // Quotes of followers-only posts (one's own) are followers-only too
+      if (['public', 'unlisted'].includes(state.get('privacy')) && action.status.get('visibility') === 'private') {
+        map.set('privacy', 'private');
+      }
+    });
+  case COMPOSE_QUOTE_CANCEL:
+    return state
+      .set('quoted_status_id', null)
+      .set('idempotencyKey', uuid());
+  case COMPOSE_QUOTE_POLICY_CHANGE:
+    return state
+      .set('quote_policy', action.value)
+      .set('idempotencyKey', uuid());
   case COMPOSE_CHANGE:
     return state
       .set('text', action.text)
@@ -330,6 +376,7 @@ export default function compose(state = initialState, action) {
       map.set('caretPosition', null);
       map.set('preselectDate', new Date());
       map.set('idempotencyKey', uuid());
+      map.set('quoted_status_id', null);
 
       if (action.status.get('spoiler_text').length > 0) {
         map.set('spoiler', true);
@@ -401,6 +448,7 @@ export default function compose(state = initialState, action) {
     return state.withMutations(map => {
       map.update('text', text => [text.trim(), `@${action.account.get('acct')} `].filter((str) => str.length !== 0).join(' '));
       map.set('privacy', 'direct');
+      map.set('quoted_status_id', null);
       map.set('focusDate', new Date());
       map.set('caretPosition', null);
       map.set('idempotencyKey', uuid());
@@ -420,6 +468,8 @@ export default function compose(state = initialState, action) {
   case TIMELINE_DELETE:
     if (action.id === state.get('in_reply_to')) {
       return state.set('in_reply_to', null);
+    } else if (action.id === state.get('quoted_status_id')) {
+      return state.set('quoted_status_id', null);
     } else {
       return state;
     }
@@ -447,6 +497,8 @@ export default function compose(state = initialState, action) {
       map.set('idempotencyKey', uuid());
       map.set('sensitive', action.status.get('sensitive'));
       map.set('language', action.status.get('language'));
+      map.set('quoted_status_id', quotedStatusIdOf(action.status));
+      map.set('quote_policy', quotePolicyOf(action.status));
 
       if (action.status.get('spoiler_text').length > 0) {
         map.set('spoiler', true);
@@ -476,6 +528,8 @@ export default function compose(state = initialState, action) {
       map.set('idempotencyKey', uuid());
       map.set('sensitive', action.status.get('sensitive'));
       map.set('language', action.status.get('language'));
+      map.set('quoted_status_id', quotedStatusIdOf(action.status));
+      map.set('quote_policy', quotePolicyOf(action.status));
 
       if (action.spoiler_text.length > 0) {
         map.set('spoiler', true);

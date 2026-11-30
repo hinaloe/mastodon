@@ -23,6 +23,8 @@ filenames.forEach(filename => {
     'notification.status': full['notification.status'] || '',
     'notification.update': full['notification.update'] || '',
     'notification.admin.sign_up': full['notification.admin.sign_up'] || '',
+    'notification.label.quote': full['notification.label.quote'] || '',
+    'notification.quoted_update': full['notification.quoted_update'] || '',
 
     'status.show_more': full['status.show_more'] || '',
     'status.reblog': full['status.reblog'] || '',

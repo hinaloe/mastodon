@@ -6,7 +6,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
   attributes :id, :created_at, :in_reply_to_id, :in_reply_to_account_id,
              :sensitive, :spoiler_text, :visibility, :language,
              :uri, :url, :replies_count, :reblogs_count,
-             :favourites_count, :edited_at
+             :favourites_count, :quotes_count, :edited_at
 
   attribute :favourited, if: :current_user?
   attribute :reblogged, if: :current_user?
@@ -31,6 +31,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
   has_one :quote, key: :quote, serializer: REST::QuoteSerializer
   has_one :preview_card, key: :card, serializer: REST::PreviewCardSerializer
   has_one :preloadable_poll, key: :poll, serializer: REST::PollSerializer
+  has_one :quote_approval
 
   def quote
     object.quote if object.quote&.acceptable?
@@ -150,6 +151,24 @@ class REST::StatusSerializer < ActiveModel::Serializer
 
   def ordered_mentions
     object.active_mentions.to_a.sort_by(&:id)
+  end
+
+  # Who can quote the post, and whether the viewer can, as upstream. Boosts
+  # carry the policy of the boosted post, which is the one quoted instead.
+  # Without a viewer, e.g. for public streams, `current_user` is `denied`.
+  def quote_approval
+    {
+      automatic: object.proper.quote_policy_as_keys(:automatic),
+      manual: object.proper.quote_policy_as_keys(:manual),
+      current_user: object.proper.quote_policy_for_account(current_user&.account, preloaded_relations: quote_policy_relations),
+    }
+  end
+
+  # Relations of the viewer with the author, preloaded for all the posts
+  def quote_policy_relations
+    return {} unless current_user? && instance_options[:relationships].respond_to?(:quote_policy_relations)
+
+    instance_options[:relationships].quote_policy_relations(object.proper) || {}
   end
 
   class ApplicationSerializer < ActiveModel::Serializer

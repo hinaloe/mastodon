@@ -15,7 +15,8 @@ class HtmlAwareFormatter
   end
 
   def to_s
-    return ''.html_safe if text.blank?
+    # Local quote posts may have no text but the fallback link to the quoted post
+    return ''.html_safe if text.blank? && !local?
 
     if local?
       linkify

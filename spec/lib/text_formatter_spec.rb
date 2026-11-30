@@ -310,4 +310,56 @@ RSpec.describe TextFormatter do
       end
     end
   end
+
+  describe '#to_s with a quoted post' do
+    subject { described_class.new(text, quoted_status: quoted_status).to_s }
+
+    let(:quoted_status) { Fabricate(:status) }
+    let(:url) { ActivityPub::TagManager.instance.url_for(quoted_status) }
+
+    context 'when the text does not link to the quoted post' do
+      let(:text) { 'Look at this' }
+
+      it 'prepends a paragraph linking to it' do
+        expect(subject).to start_with('<p class="quote-inline">RE: <a href="' + url + '"')
+        expect(subject).to end_with('<p>Look at this</p>')
+      end
+    end
+
+    context 'when the text already links to the quoted post' do
+      let(:text) { "Look at this #{url}" }
+
+      it 'does not add another link' do
+        expect(subject).to_not include('quote-inline')
+      end
+    end
+
+    context 'when the text links to another URL starting like the quoted post' do
+      let(:text) { "Look at this #{url}0" }
+
+      it 'still links to the quoted post' do
+        expect(subject).to start_with('<p class="quote-inline">RE: ')
+      end
+    end
+
+    context 'when the URL of the quoted post has characters to escape' do
+      let(:quoted_status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), uri: 'https://example.com/notes?id=1&lang=en', url: 'https://example.com/notes?id=1&lang=en') }
+
+      it 'does not add another link when the text already links to it' do
+        expect(described_class.new("Look at this #{url}", quoted_status: quoted_status).to_s).to_not include('quote-inline')
+      end
+
+      it 'links to it otherwise' do
+        expect(described_class.new('Look at this', quoted_status: quoted_status).to_s).to include('quote-inline', 'href="https://example.com/notes?id=1&amp;lang=en"')
+      end
+    end
+
+    context 'when there is no text' do
+      let(:text) { '' }
+
+      it 'only links to the quoted post' do
+        expect(subject).to start_with('<p class="quote-inline">RE: ')
+      end
+    end
+  end
 end

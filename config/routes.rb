@@ -398,6 +398,7 @@ Rails.application.routes.draw do
 
           resource :history, only: :show
           resource :source, only: :show
+          resource :interaction_policy, only: :update
         end
 
         member do

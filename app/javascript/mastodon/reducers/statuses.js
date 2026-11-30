@@ -15,6 +15,7 @@ import {
   STATUS_COLLAPSE,
 } from '../actions/statuses';
 import { TIMELINE_DELETE } from '../actions/timelines';
+import { QUOTE_REVOKE_SUCCESS } from '../actions/quotes';
 import { STATUS_IMPORT, STATUSES_IMPORT } from '../actions/importer';
 import { Map as ImmutableMap, fromJS } from 'immutable';
 
@@ -53,6 +54,16 @@ export default function statuses(state = initialState, action) {
     return state.setIn([action.status.get('id'), 'reblogged'], true);
   case REBLOG_FAIL:
     return state.get(action.status.get('id')) === undefined ? state : state.setIn([action.status.get('id'), 'reblogged'], false);
+  case QUOTE_REVOKE_SUCCESS:
+    return state.withMutations(map => {
+      if (map.getIn([action.statusId, 'quote', 'state']) === 'accepted') {
+        map.setIn([action.statusId, 'quote', 'state'], 'revoked');
+      }
+
+      if (map.has(action.quotedStatusId)) {
+        map.updateIn([action.quotedStatusId, 'quotes_count'], count => Math.max(0, (count || 0) - 1));
+      }
+    });
   case STATUS_MUTE_SUCCESS:
     return state.setIn([action.id, 'muted'], true);
   case STATUS_UNMUTE_SUCCESS:

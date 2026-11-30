@@ -85,6 +85,7 @@ class QuotedStatus extends ImmutablePureComponent {
 
   state = {
     revealed: false,
+    showPendingInfo: false,
   };
 
   componentDidMount () {
@@ -128,6 +129,11 @@ class QuotedStatus extends ImmutablePureComponent {
     }
   }
 
+  handlePendingInfoToggle = e => {
+    e.stopPropagation();
+    this.setState(({ showPendingInfo }) => ({ showPendingInfo: !showPendingInfo }));
+  }
+
   handleReveal = e => {
     e.stopPropagation();
     this.setState({ revealed: true });
@@ -155,19 +161,46 @@ class QuotedStatus extends ImmutablePureComponent {
     );
   }
 
+  // Pending quotes explain why they are pending on demand, as the popout of
+  // upstream does
+  renderPending () {
+    const { showPendingInfo } = this.state;
+
+    const action = (
+      <button className='status__quote__reveal' onClick={this.handlePendingInfoToggle} aria-expanded={showPendingInfo}>
+        <FormattedMessage id='learn_more_link.learn_more' defaultMessage='Learn more' />
+      </button>
+    );
+
+    return (
+      <div className='status__quote status__quote--unavailable'>
+        <Icon id='quote-right' fixedWidth />
+        {' '}
+        <FormattedMessage id='status.quote_error.pending_approval' defaultMessage='Post pending' />
+        {action}
+
+        {showPendingInfo && (
+          <p className='status__quote__info'>
+            <FormattedMessage id='status.quote_error.pending_approval_popout.body' defaultMessage="On Mastodon, you can control whether someone can quote you. This post is pending while we're getting the original author's approval." />
+          </p>
+        )}
+      </div>
+    );
+  }
+
   render () {
     const { quote, quotedStatus, account, relationship, filtersRegex } = this.props;
     const state = getQuoteDisplayState(quote.get('state'), { quotedStatus, account, relationship, filtersRegex, me });
     const filteredMessage = <FormattedMessage id='status.quote_error.filtered' defaultMessage='This post is hidden by one of your filters.' />;
 
     if (state === 'pending') {
-      return this.renderPlaceholder(<FormattedMessage id='status.quote_error.pending_approval' defaultMessage='Quote pending approval' />);
+      return this.renderPending();
     } else if (state === 'revoked') {
-      return this.renderPlaceholder(<FormattedMessage id='status.quote_error.revoked' defaultMessage='Quote removed by the author of the quoted post' />);
+      return this.renderPlaceholder(<FormattedMessage id='status.quote_error.revoked' defaultMessage='Post removed by author' />);
     } else if (state === 'filtered_hidden') {
       return this.renderPlaceholder(filteredMessage);
     } else if (!quotedStatus || !account || !(DISPLAYABLE_QUOTE_STATES.includes(state) || state === 'filtered')) {
-      return this.renderPlaceholder(<FormattedMessage id='status.quote_error.not_available' defaultMessage='Quoted post unavailable' />);
+      return this.renderPlaceholder(<FormattedMessage id='status.quote_error.not_available' defaultMessage='Post unavailable' />);
     }
 
     if (state !== 'accepted' && !this.state.revealed) {

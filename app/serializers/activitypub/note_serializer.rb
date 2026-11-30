@@ -3,7 +3,7 @@
 class ActivityPub::NoteSerializer < ActivityPub::Serializer
   include FormattingHelper
 
-  context_extensions :atom_uri, :conversation, :sensitive, :voters_count, :interaction_policies
+  context_extensions :atom_uri, :conversation, :sensitive, :voters_count, :quotes, :interaction_policies
 
   attributes :id, :type, :summary,
              :in_reply_to, :published, :url,
@@ -29,6 +29,13 @@ class ActivityPub::NoteSerializer < ActivityPub::Serializer
   attribute :closed, if: :poll_and_expired?
 
   attribute :voters_count, if: :poll_and_voters_count?
+
+  # The quoted post (FEP-044f), also announced under the properties used by
+  # Misskey and Fedibird, and the authorization of the quote once approved
+  attribute :quote, if: :quote?
+  attribute :quote, key: :_misskey_quote, if: :serializable_quote?
+  attribute :quote, key: :quote_uri, if: :serializable_quote?
+  attribute :quote_authorization, if: :quote_authorization?
 
   # Who may quote the post, which only local posts announce
   attribute :interaction_policy, if: :local?
@@ -161,6 +168,27 @@ class ActivityPub::NoteSerializer < ActivityPub::Serializer
 
   def local?
     object.account.local?
+  end
+
+  def quote?
+    object.quote.present?
+  end
+
+  def serializable_quote?
+    object.quote&.quoted_status.present?
+  end
+
+  def quote_authorization?
+    object.quote.present? && ActivityPub::TagManager.instance.approval_uri_for(object.quote).present?
+  end
+
+  # A quote whose quoted post is gone is announced as a `Tombstone`
+  def quote
+    object.quote.quoted_status.present? ? ActivityPub::TagManager.instance.uri_for(object.quote.quoted_status) : { type: 'Tombstone' }
+  end
+
+  def quote_authorization
+    ActivityPub::TagManager.instance.approval_uri_for(object.quote)
   end
 
   def interaction_policy

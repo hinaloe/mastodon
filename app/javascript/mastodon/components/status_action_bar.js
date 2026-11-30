@@ -8,6 +8,7 @@ import { defineMessages, injectIntl } from 'react-intl';
 import ImmutablePureComponent from 'react-immutable-pure-component';
 import { me, isStaff } from '../initial_state';
 import classNames from 'classnames';
+import { getQuotePermission, isQuoteAllowed } from '../utils/quotes';
 
 const messages = defineMessages({
   delete: { id: 'status.delete', defaultMessage: 'Delete' },
@@ -42,10 +43,41 @@ const messages = defineMessages({
   unblockDomain: { id: 'account.unblock_domain', defaultMessage: 'Unblock domain {domain}' },
   unmute: { id: 'account.unmute', defaultMessage: 'Unmute @{name}' },
   unblock: { id: 'account.unblock', defaultMessage: 'Unblock @{name}' },
+  quote: { id: 'status.quote', defaultMessage: 'Quote' },
+  cannot_quote: { id: 'status.cannot_quote', defaultMessage: 'You are not allowed to quote this post' },
+  quote_private: { id: 'status.quote_private', defaultMessage: 'Private posts cannot be quoted' },
+  quote_followers_only: { id: 'status.quote_followers_only', defaultMessage: 'Only followers can quote this post' },
+  quote_manual_review: { id: 'status.quote_manual_review', defaultMessage: 'Author will manually review' },
+  revoke_quote: { id: 'status.revoke_quote', defaultMessage: 'Remove my post from @{name}’s post' },
 });
+
+// The title of the quote button, which tells why a post cannot be quoted
+export const quoteTitle = (intl, permission) => {
+  switch (permission) {
+  case 'automatic':
+  case 'unknown':
+    return intl.formatMessage(messages.quote);
+  case 'manual':
+    return `${intl.formatMessage(messages.quote)} (${intl.formatMessage(messages.quote_manual_review)})`;
+  case 'private':
+    return intl.formatMessage(messages.quote_private);
+  case 'followers':
+    return intl.formatMessage(messages.quote_followers_only);
+  default:
+    return intl.formatMessage(messages.cannot_quote);
+  }
+};
+
+// Whether the viewer can remove a post of someone else from their post it
+// quotes, as upstream offers
+export const canRevokeQuote = (status, quotedAccountId) => !!me &&
+  status.getIn(['quote', 'state']) === 'accepted' &&
+  quotedAccountId === me &&
+  status.getIn(['account', 'id']) !== me;
 
 const mapStateToProps = (state, { status }) => ({
   relationship: state.getIn(['relationships', status.getIn(['account', 'id'])]),
+  quotedAccountId: state.getIn(['statuses', status.getIn(['quote', 'quoted_status']), 'account']),
 });
 
 export default @connect(mapStateToProps)
@@ -59,7 +91,10 @@ class StatusActionBar extends ImmutablePureComponent {
   static propTypes = {
     status: ImmutablePropTypes.map.isRequired,
     relationship: ImmutablePropTypes.map,
+    quotedAccountId: PropTypes.string,
     onReply: PropTypes.func,
+    onQuote: PropTypes.func,
+    onRevokeQuote: PropTypes.func,
     onFavourite: PropTypes.func,
     onReblog: PropTypes.func,
     onDelete: PropTypes.func,
@@ -87,6 +122,7 @@ class StatusActionBar extends ImmutablePureComponent {
   updateOnProps = [
     'status',
     'relationship',
+    'quotedAccountId',
     'withDismiss',
   ]
 
@@ -121,6 +157,16 @@ class StatusActionBar extends ImmutablePureComponent {
     } else {
       this._openInteractionDialog('reblog');
     }
+  }
+
+  handleQuoteClick = () => {
+    if (this.props.onQuote) {
+      this.props.onQuote(this.props.status, this.context.router.history);
+    }
+  }
+
+  handleRevokeQuoteClick = () => {
+    this.props.onRevokeQuote(this.props.status);
   }
 
   _openInteractionDialog = type => {
@@ -227,7 +273,7 @@ class StatusActionBar extends ImmutablePureComponent {
   }
 
   render () {
-    const { status, relationship, intl, withDismiss, withCounters, scrollKey } = this.props;
+    const { status, relationship, quotedAccountId, intl, withDismiss, withCounters, scrollKey } = this.props;
 
     const anonymousAccess    = !me;
     const publicStatus       = ['public', 'unlisted'].includes(status.get('visibility'));
@@ -257,6 +303,11 @@ class StatusActionBar extends ImmutablePureComponent {
 
     if (writtenByMe || withDismiss) {
       menu.push({ text: intl.formatMessage(mutingConversation ? messages.unmuteConversation : messages.muteConversation), action: this.handleConversationMuteClick });
+      menu.push(null);
+    }
+
+    if (canRevokeQuote(status, quotedAccountId)) {
+      menu.push({ text: intl.formatMessage(messages.revoke_quote, { name: account.get('username') }), action: this.handleRevokeQuoteClick });
       menu.push(null);
     }
 
@@ -325,6 +376,8 @@ class StatusActionBar extends ImmutablePureComponent {
       reblogTitle = intl.formatMessage(messages.cannot_reblog);
     }
 
+    const quotePermission = getQuotePermission(status, { me, relationship });
+
     const shareButton = ('share' in navigator) && publicStatus && (
       <IconButton className='status__action-bar-button' title={intl.formatMessage(messages.share)} icon='share-alt' onClick={this.handleShareClick} />
     );
@@ -333,6 +386,7 @@ class StatusActionBar extends ImmutablePureComponent {
       <div className='status__action-bar'>
         <IconButton className='status__action-bar-button' title={replyTitle} icon={status.get('in_reply_to_account_id') === status.getIn(['account', 'id']) ? 'reply' : replyIcon} onClick={this.handleReplyClick} counter={status.get('replies_count')} obfuscateCount />
         <IconButton className={classNames('status__action-bar-button', { reblogPrivate })} disabled={!publicStatus && !reblogPrivate} active={status.get('reblogged')} pressed={status.get('reblogged')} title={reblogTitle} icon='retweet' onClick={this.handleReblogClick} counter={withCounters ? status.get('reblogs_count') : undefined} />
+        <IconButton className='status__action-bar-button' disabled={!isQuoteAllowed(quotePermission)} title={quoteTitle(intl, quotePermission)} icon='quote-right' onClick={this.handleQuoteClick} />
         <IconButton className='status__action-bar-button star-icon' animate active={status.get('favourited')} pressed={status.get('favourited')} title={intl.formatMessage(messages.favourite)} icon='star' onClick={this.handleFavouriteClick} counter={withCounters ? status.get('favourites_count') : undefined} />
 
         {shareButton}

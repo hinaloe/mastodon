@@ -37,6 +37,20 @@ RSpec.describe Quote do
       expect(described_class.new(status: status, quoted_status: private_status)).to be_valid
     end
 
+    it 'sets the id of the request of a local post quoting a remote one' do
+      local_status = Fabricate(:status)
+      quote = described_class.create!(status: local_status, quoted_status: quoted_status)
+
+      expect(quote.activity_uri).to start_with("#{ActivityPub::TagManager.instance.uri_for(local_status.account)}/quote_requests/")
+    end
+
+    it 'does not set the id of a request for other quotes' do
+      local_status = Fabricate(:status)
+
+      expect(described_class.create!(status: local_status, quoted_status: Fabricate(:status)).activity_uri).to be_nil
+      expect(described_class.create!(status: status, quoted_status: quoted_status).activity_uri).to be_nil
+    end
+
     it 'is valid without a quoted post' do
       expect(described_class.new(status: status, quoted_status: nil)).to be_valid
     end
@@ -126,6 +140,55 @@ RSpec.describe Quote do
       quoting.quote = described_class.new(quoted_status: quoted_status)
 
       expect(quoting).to be_valid
+    end
+  end
+
+  describe 'quotes_count of the quoted post' do
+    it 'counts quotes once they are accepted' do
+      quote = described_class.create!(status: status, quoted_status: quoted_status)
+      expect(quoted_status.reload.quotes_count).to eq 0
+
+      quote.accept!
+      expect(quoted_status.reload.quotes_count).to eq 1
+
+      quote.accept!
+      expect(quoted_status.reload.quotes_count).to eq 1
+    end
+
+    it 'counts quotes created as accepted' do
+      described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+
+      expect(quoted_status.reload.quotes_count).to eq 1
+    end
+
+    it 'does not count rejected quotes, nor uncount pending quotes being rejected' do
+      described_class.create!(status: Fabricate(:status, account: account), quoted_status: quoted_status, state: :accepted)
+      described_class.create!(status: status, quoted_status: quoted_status).reject!
+
+      expect(quoted_status.reload.quotes_count).to eq 1
+    end
+
+    it 'uncounts revoked quotes' do
+      quote = described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+      quote.reject!
+
+      expect(quoted_status.reload.quotes_count).to eq 0
+    end
+
+    it 'uncounts quotes whose quoting post is deleted' do
+      described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+      status.destroy!
+
+      expect(quoted_status.reload.quotes_count).to eq 0
+    end
+
+    it 'moves the count when the quoted post of an accepted quote changes' do
+      other_quoted_status = Fabricate(:status, account: quoted_account)
+      quote = described_class.create!(status: status, quoted_status: quoted_status, state: :accepted)
+      quote.update!(quoted_status: other_quoted_status)
+
+      expect(quoted_status.reload.quotes_count).to eq 0
+      expect(other_quoted_status.reload.quotes_count).to eq 1
     end
   end
 end

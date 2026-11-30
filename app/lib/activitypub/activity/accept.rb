@@ -4,6 +4,7 @@ class ActivityPub::Activity::Accept < ActivityPub::Activity
   def perform
     return accept_follow_for_relay if relay_follow?
     return accept_follow!(follow_request_from_object) unless follow_request_from_object.nil?
+    return accept_quote!(quote_request_from_object) unless quote_request_from_object.nil?
 
     case @object['type']
     when 'Follow'
@@ -29,6 +30,30 @@ class ActivityPub::Activity::Accept < ActivityPub::Activity
     request.authorize!
 
     RemoteAccountRefreshWorker.perform_async(request.target_account_id) if is_first_follow
+  end
+
+  # The `result` of the `Accept` of a `QuoteRequest` is the `QuoteAuthorization`
+  # of the quote. Unlike upstream, which trusts the `Accept`, the
+  # authorization is fetched and verified before it is stored, as for quotes
+  # of remote posts.
+  def accept_quote!(quote)
+    approval_uri = value_or_id(first_of_value(@json['result']))
+    return if !approval_uri.is_a?(String) || unsupported_uri_scheme?(approval_uri) || non_matching_uri_hosts?(approval_uri, @account.uri) || !quote.pending?
+
+    # The quoting post is not loaded when it has been soft-deleted
+    status = quote.status
+    return if status.nil? || !status.local?
+
+    # An authorization which cannot be fetched does not end the request,
+    # which only a `Reject` does: the quote stays pending, so that a later
+    # `Accept` can still be taken into account
+    ActivityPub::VerifyQuoteService.new.call(quote, approval_uri, request_id: @options[:request_id], keep_pending: true)
+    return unless quote.accepted?
+
+    # Show the approved quote to local followers, without notifying boosters,
+    # and to remote ones, along with its authorization
+    DistributionWorker.perform_async(status.id, { 'update' => true, 'skip_notifications' => true })
+    ActivityPub::StatusUpdateDistributionWorker.perform_async(status.id, { 'updated_at' => Time.now.utc.iso8601 })
   end
 
   def accept_follow_for_relay

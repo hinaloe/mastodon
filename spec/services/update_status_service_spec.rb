@@ -154,4 +154,29 @@ RSpec.describe UpdateStatusService, type: :service do
     subject.call(status, status.account_id, text: 'Bar')
     expect(ActivityPub::DistributionWorker).to have_received(:perform_async)
   end
+
+  context 'when the quote policy changes' do
+    let!(:status) { Fabricate(:status, text: 'Foo', quote_approval_policy: 0) }
+
+    before do
+      subject.call(status, status.account_id, text: 'Foo', quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:followers] << 16)
+    end
+
+    it 'updates the quote policy' do
+      expect(status.reload.quote_approval_policy).to eq InteractionPolicy::POLICY_FLAGS[:followers] << 16
+    end
+  end
+
+  context 'when a quote post is edited to only have a content warning' do
+    let!(:status) { Fabricate(:status, text: 'Foo') }
+
+    before do
+      Fabricate(:quote, status: status, quoted_status: Fabricate(:status), state: :accepted)
+      subject.call(status, status.account_id, text: '', spoiler_text: 'CW')
+    end
+
+    it 'keeps the content warning and no text' do
+      expect(status.reload).to have_attributes(text: '', spoiler_text: 'CW')
+    end
+  end
 end

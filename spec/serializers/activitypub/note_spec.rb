@@ -98,3 +98,56 @@ describe ActivityPub::NoteSerializer, 'interactionPolicy' do
     end
   end
 end
+
+describe ActivityPub::NoteSerializer, 'quotes' do
+  subject { JSON.parse(ActiveModelSerializers::SerializableResource.new(status, serializer: ActivityPub::NoteSerializer, adapter: ActivityPub::Adapter).to_json) }
+
+  let(:tag_manager) { ActivityPub::TagManager.instance }
+  let(:account) { Fabricate(:account) }
+  let(:status) { Fabricate(:status, account: account, text: 'Quoting') }
+  let(:quoted_status) { Fabricate(:status, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+
+  context 'with an accepted quote' do
+    let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted) }
+
+    it 'has the expected shape' do
+      expect(subject).to include({
+        'type' => 'Note',
+        'quote' => tag_manager.uri_for(quoted_status),
+        'quoteUri' => tag_manager.uri_for(quoted_status),
+        '_misskey_quote' => tag_manager.uri_for(quoted_status),
+        'quoteAuthorization' => tag_manager.approval_uri_for(quote),
+      })
+    end
+
+    it 'defines the quote terms' do
+      expect(subject['@context']).to include(a_hash_including('quote' => anything, 'quoteUri' => anything, '_misskey_quote' => anything, 'quoteAuthorization' => anything))
+    end
+
+    it 'links to the quoted post for software which does not support quotes' do
+      expect(subject['content']).to include('<p class="quote-inline">RE: ')
+    end
+  end
+
+  context 'with a pending quote' do
+    before { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :pending) }
+
+    it 'does not announce an authorization' do
+      expect(subject).to include('quote' => tag_manager.uri_for(quoted_status))
+      expect(subject).to_not have_key('quoteAuthorization')
+    end
+  end
+
+  context 'with a deleted quote' do
+    before { Fabricate(:quote, status: status, quoted_status: nil, state: :accepted) }
+
+    it 'has the expected shape' do
+      expect(subject).to include({
+        'type' => 'Note',
+        'quote' => { 'type' => 'Tombstone' },
+      })
+      expect(subject).to_not have_key('_misskey_quote')
+      expect(subject).to_not have_key('quoteUri')
+    end
+  end
+end

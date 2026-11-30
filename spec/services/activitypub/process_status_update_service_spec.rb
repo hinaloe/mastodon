@@ -50,6 +50,47 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       expect(status.reload.spoiler_text).to eq 'Show more'
     end
 
+    context 'when the quote policy changes in an edit' do
+      let(:payload) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Note',
+          content: 'Hello universe',
+          updated: '2021-09-08T22:39:25Z',
+          interactionPolicy: { canQuote: { automaticApproval: 'https://www.w3.org/ns/activitystreams#Public' } },
+        }
+      end
+
+      it 'updates who can quote the post' do
+        subject.call(status, json)
+
+        expect(status.reload.quote_approval_policy).to eq InteractionPolicy::POLICY_FLAGS[:public] << 16
+      end
+    end
+
+    context 'when only the quote policy changes, without an edit' do
+      let(:payload) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: 'foo',
+          type: 'Note',
+          content: 'Hello world',
+          interactionPolicy: { canQuote: { automaticApproval: [status.account.followers_url], manualApproval: 'https://www.w3.org/ns/activitystreams#Public' } },
+        }
+      end
+
+      before { status.account.update!(followers_url: 'https://example.com/users/foo/followers') }
+
+      it 'updates who can quote the post without recording an edit' do
+        subject.call(status, json)
+
+        expect(status.reload.quote_approval_policy).to eq((InteractionPolicy::POLICY_FLAGS[:followers] << 16) | InteractionPolicy::POLICY_FLAGS[:public])
+        expect(status.edited_at).to be_nil
+        expect(status.edits).to be_empty
+      end
+    end
+
     context 'when the changes are only in sanitized-out HTML' do
       let!(:status) { Fabricate(:status, text: '<p>Hello world <a href="https://joinmastodon.org" rel="nofollow">joinmastodon.org</a></p>', account: Fabricate(:account, domain: 'example.com')) }
 

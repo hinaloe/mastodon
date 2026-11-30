@@ -12,7 +12,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
 
     @json                      = json
     @activity_json             = activity_json
-    @status_parser             = ActivityPub::Parser::StatusParser.new(@json)
+    @status_parser             = ActivityPub::Parser::StatusParser.new(@json, followers_collection: status.account.followers_url, following_collection: status.account.following_url, actor_uri: ActivityPub::TagManager.instance.uri_for(status.account))
     @uri                       = @status_parser.uri
     @status                    = status
     @account                   = status.account
@@ -48,6 +48,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
       Status.transaction do
         record_previous_edit!
         update_media_attachments!
+        update_interaction_policies!
         update_poll!
         update_quote!
         update_immediate_attributes!
@@ -76,6 +77,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     previous_quote_state = @status.quote&.state
 
     with_lock("create:#{@uri}") do
+      update_interaction_policies!
       update_poll!(allow_significant_changes: false)
       queue_poll_notifications!
       update_quote_approval!
@@ -84,6 +86,12 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
 
     # Approval changes are not edits, so do not notify of them
     broadcast_updates!(skip_notifications: true) if @status.quote&.state != previous_quote_state
+  end
+
+  # Who can quote the post may change without the post being edited, as
+  # upstream handles it
+  def update_interaction_policies!
+    @status.update(quote_approval_policy: @status_parser.quote_policy)
   end
 
   def update_media_attachments!

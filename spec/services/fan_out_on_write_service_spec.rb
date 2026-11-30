@@ -158,3 +158,82 @@ RSpec.describe FanOutOnWriteService, type: :service do
     end
   end
 end
+
+RSpec.describe FanOutOnWriteService, 'quote notifications', type: :service do
+  let(:quoted_account) { Fabricate(:user).account }
+  let(:quoter) { Fabricate(:user).account }
+  let(:quoted_status) { Fabricate(:status, account: quoted_account, quote_approval_policy: InteractionPolicy::POLICY_FLAGS[:public] << 16) }
+  let(:status) { Fabricate(:status, account: quoter, text: 'Quoting') }
+
+  def notifications_of(account, type)
+    Notification.where(account: account, type: type)
+  end
+
+  context 'when the quote of a local post is accepted' do
+    before { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted) }
+
+    it 'notifies the quoted account once' do
+      described_class.new.call(status)
+      described_class.new.call(status, update: true)
+
+      expect(notifications_of(quoted_account, 'quote').count).to eq 1
+      expect(notifications_of(quoted_account, 'quote').first).to have_attributes(from_account_id: quoter.id, target_status: status)
+    end
+
+    it 'does not notify when asked not to' do
+      described_class.new.call(status, update: true, skip_notifications: true)
+
+      expect(notifications_of(quoted_account, 'quote')).to be_empty
+    end
+
+    it 'does not notify the quoted account when it blocks the quoter' do
+      quoted_account.block!(quoter)
+
+      described_class.new.call(status)
+
+      expect(notifications_of(quoted_account, 'quote')).to be_empty
+    end
+  end
+
+  context 'when the quote is not accepted' do
+    before { Fabricate(:quote, status: status, quoted_status: quoted_status, state: :rejected) }
+
+    it 'does not notify the quoted account' do
+      described_class.new.call(status)
+
+      expect(notifications_of(quoted_account, 'quote')).to be_empty
+    end
+  end
+
+  context 'when a quoted post is edited' do
+    let(:pending_quoter) { Fabricate(:user).account }
+    let(:remote_quoter) { Fabricate(:account, domain: 'example.com') }
+
+    before do
+      Fabricate(:quote, status: status, quoted_status: quoted_status, state: :accepted)
+      Fabricate(:quote, status: Fabricate(:status, account: pending_quoter), quoted_status: quoted_status, state: :pending)
+      Fabricate(:quote, status: Fabricate(:status, account: remote_quoter), quoted_status: quoted_status, state: :accepted)
+    end
+
+    it 'notifies the local accounts whose quote was accepted, on behalf of the author of the edited post' do
+      described_class.new.call(quoted_status, update: true)
+
+      notification = notifications_of(quoter, 'quoted_update').first
+      expect(notification).to have_attributes(from_account_id: quoted_account.id, target_status: status)
+      expect(notifications_of(pending_quoter, 'quoted_update')).to be_empty
+    end
+
+    it 'keeps only the latest notification of edits' do
+      described_class.new.call(quoted_status, update: true)
+      described_class.new.call(quoted_status, update: true)
+
+      expect(notifications_of(quoter, 'quoted_update').count).to eq 1
+    end
+
+    it 'does not notify when asked not to' do
+      described_class.new.call(quoted_status, update: true, skip_notifications: true)
+
+      expect(notifications_of(quoter, 'quoted_update')).to be_empty
+    end
+  end
+end

@@ -146,6 +146,136 @@ RSpec.describe PostStatusService, type: :service do
     end
   end
 
+  describe 'quotes' do
+    let(:account) { Fabricate(:account) }
+    let(:public_policy) { InteractionPolicy::POLICY_FLAGS[:public] << 16 }
+
+    context 'when quoting a remote post' do
+      let(:quoted_account) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/alice', inbox_url: 'https://example.com/users/alice/inbox') }
+      let(:quoted_status) { Fabricate(:status, account: quoted_account, uri: 'https://example.com/statuses/1') }
+
+      before do
+        allow(ActivityPub::QuoteRequestWorker).to receive(:perform_async)
+      end
+
+      it 'creates a pending quote and requests its approval' do
+        status = subject.call(account, text: 'test', quoted_status: quoted_status)
+
+        expect(status.quote).to have_attributes(quoted_status: quoted_status, state: 'pending', approval_uri: nil)
+        expect(status.quote.activity_uri).to start_with("#{ActivityPub::TagManager.instance.uri_for(account)}/quote_requests/")
+        expect(ActivityPub::QuoteRequestWorker).to have_received(:perform_async).with(status.quote.id)
+      end
+
+      it 'gives the quoted account access to the post' do
+        status = subject.call(account, text: 'test', quoted_status: quoted_status, visibility: 'private')
+
+        expect(status.mentions.find_by(account: quoted_account)).to have_attributes(silent: true)
+      end
+
+      it 'allows quotes with spoilers and no text' do
+        status = subject.call(account, spoiler_text: 'test', quoted_status: quoted_status)
+
+        expect(status).to be_persisted
+        expect(status).to have_attributes(text: '', spoiler_text: 'test')
+        expect(ActivityPub::QuoteRequestWorker).to have_received(:perform_async).with(status.quote.id)
+      end
+
+      it 'does not create a post quoting a private post of someone else' do
+        quoted_status.update!(visibility: :private)
+
+        expect { subject.call(account, text: 'test', quoted_status: quoted_status) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(account.statuses.count).to eq 0
+      end
+    end
+
+    context 'when quoting a local post' do
+      let(:quoted_status) { Fabricate(:status, quote_approval_policy: public_policy) }
+
+      it 'accepts the quote at once when the policy allows it' do
+        status = subject.call(account, text: 'test', quoted_status: quoted_status)
+
+        expect(status.quote).to have_attributes(quoted_status: quoted_status, state: 'accepted', activity_uri: nil)
+      end
+
+      it 'rejects the quote at once when the policy does not allow it' do
+        quoted_status.update!(quote_approval_policy: 0)
+
+        status = subject.call(account, text: 'test', quoted_status: quoted_status)
+
+        expect(status.quote).to have_attributes(quoted_status: quoted_status, state: 'rejected')
+      end
+
+      it 'links to the quoted post in the content' do
+        status = subject.call(account, text: 'test', quoted_status: quoted_status)
+
+        expect(status.quote.quoted_status).to eq quoted_status
+        expect(ActivityPub::NoteSerializer.new(status).content).to include('<p class="quote-inline">RE: ', ActivityPub::TagManager.instance.url_for(quoted_status))
+      end
+
+      it 'does not create a post quoting a reblog' do
+        reblog = Fabricate(:status, reblog: quoted_status)
+
+        expect { subject.call(account, text: 'test', quoted_status: reblog) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(account.statuses.count).to eq 0
+      end
+    end
+
+    it 'correctly downgrades visibility for private self-quotes' do
+      quoted_status = Fabricate(:status, account: account, visibility: :private)
+
+      status = subject.call(account, text: 'test', quoted_status: quoted_status)
+
+      expect(status).to be_private_visibility
+      expect(status.quote).to be_accepted
+    end
+
+    it 'correctly preserves visibility for private mentions self-quoting private posts' do
+      quoted_status = Fabricate(:status, account: account, visibility: :private)
+
+      status = subject.call(account, text: 'test', quoted_status: quoted_status, visibility: 'direct')
+
+      expect(status).to be_direct_visibility
+    end
+
+    context 'with a private mention' do
+      let(:quoted_account) { Fabricate(:account, username: 'alice') }
+      let(:quoted_status) { Fabricate(:status, account: quoted_account, quote_approval_policy: public_policy) }
+
+      it 'does not quote someone who is not mentioned' do
+        expect { subject.call(account, text: 'test', quoted_status: quoted_status, visibility: 'direct') }.to raise_error(ActiveRecord::RecordInvalid, /#{I18n.t('statuses.errors.quoted_user_not_mentioned')}/)
+        expect(account.statuses.count).to eq 0
+      end
+
+      it 'quotes someone who is mentioned' do
+        status = subject.call(account, text: '@alice test', quoted_status: quoted_status, visibility: 'direct')
+
+        expect(status.quote).to be_accepted
+      end
+
+      it 'quotes a remote account mentioned with its domain' do
+        remote_account = Fabricate(:account, username: 'bob', domain: 'example.com', uri: 'https://example.com/users/bob')
+        remote_status = Fabricate(:status, account: remote_account, uri: 'https://example.com/statuses/2')
+        allow(ActivityPub::QuoteRequestWorker).to receive(:perform_async)
+
+        status = subject.call(account, text: '@Bob@Example.com test', quoted_status: remote_status, visibility: 'direct')
+
+        expect(status.quote).to be_pending
+      end
+    end
+
+    context 'when scheduling a quote' do
+      let(:quoted_status) { Fabricate(:status, quote_approval_policy: public_policy) }
+
+      it 'stores the id of the quoted post' do
+        scheduled_status = subject.call(account, text: 'test', quoted_status: quoted_status, scheduled_at: 2.hours.from_now)
+
+        expect(scheduled_status).to be_a ScheduledStatus
+        expect(scheduled_status.params['quoted_status_id']).to eq quoted_status.id
+        expect(scheduled_status.params).to_not have_key('quoted_status')
+      end
+    end
+  end
+
   it 'creates a status with limited visibility for silenced users' do
     status = subject.call(Fabricate(:account, silenced: true), text: 'test', visibility: :public)
 

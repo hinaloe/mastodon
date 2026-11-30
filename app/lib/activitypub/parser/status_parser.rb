@@ -9,6 +9,8 @@ class ActivityPub::Parser::StatusParser
   # @param [Hash] json
   # @param [Hash] magic_values
   # @option magic_values [String] :followers_collection
+  # @option magic_values [String] :following_collection
+  # @option magic_values [String] :actor_uri
   def initialize(json, magic_values = {})
     @json         = json
     @object       = json['object'] || json
@@ -176,7 +178,42 @@ class ActivityPub::Parser::StatusParser
     string_uri(as_array(@object['quoteAuthorization']).first)
   end
 
+  # Who may quote the post (FEP-044f), as a bitmap of
+  # `InteractionPolicy::POLICY_FLAGS`, automatic approval in the upper 16
+  # bits, as upstream. Posts without a policy cannot be quoted.
+  def quote_policy
+    flags = 0
+    policy = @object['interactionPolicy']
+    policy = policy['canQuote'] if policy.is_a?(Hash)
+    return flags unless policy.is_a?(Hash)
+
+    flags |= quote_subpolicy(policy['automaticApproval'])
+    flags <<= 16
+    flags |= quote_subpolicy(policy['manualApproval'])
+
+    flags
+  end
+
   private
+
+  def quote_subpolicy(subpolicy)
+    flags = 0
+
+    allowed_actors = as_array(subpolicy).filter_map { |actor| string_uri(actor) }
+    allowed_actors.uniq!
+
+    flags |= InteractionPolicy::POLICY_FLAGS[:public] if allowed_actors.delete('as:Public') || allowed_actors.delete('Public') || allowed_actors.delete('https://www.w3.org/ns/activitystreams#Public')
+    flags |= InteractionPolicy::POLICY_FLAGS[:followers] if @magic_values[:followers_collection].present? && allowed_actors.delete(@magic_values[:followers_collection])
+    flags |= InteractionPolicy::POLICY_FLAGS[:following] if @magic_values[:following_collection].present? && allowed_actors.delete(@magic_values[:following_collection])
+
+    # Remove the special-meaning actor URI
+    allowed_actors.delete(@magic_values[:actor_uri]) if @magic_values[:actor_uri].present?
+
+    # Any unrecognized actor is marked as unsupported
+    flags |= InteractionPolicy::POLICY_FLAGS[:unsupported_policy] unless allowed_actors.empty?
+
+    flags
+  end
 
   # Like `value_or_id`, but ignoring anything else than a string
   def string_uri(value)

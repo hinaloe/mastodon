@@ -42,6 +42,12 @@ class StatusEdit < ApplicationRecord
 
   delegate :local?, to: :status
 
+  # Only used to format the fallback link of local quote posts, whose quote
+  # cannot change when they are edited
+  def quote
+    status.quote if local?
+  end
+
   def emojis
     return @emojis if defined?(@emojis)
     @emojis = CustomEmoji.from_text([spoiler_text, text].join(' '), status.account.domain)
