@@ -179,7 +179,10 @@ Devise.setup do |config|
   # given strategies, for example, `config.http_authenticatable = [:database]` will
   # enable it only for database authentication. The supported strategies are:
   # :database      = Support basic authentication with authentication key + password
-  config.http_authenticatable = [:pam, :database]
+  # Disabled: with PAM_ENABLED, an Authorization: Basic header made the PAM
+  # strategy sign users in from request params without checking two-factor
+  # authentication (upstream #34501)
+  config.http_authenticatable = false
 
   # If 401 status code should be returned for AJAX requests. True by default.
   # config.http_authenticatable_on_xhr = true
@@ -411,13 +414,5 @@ Devise.setup do |config|
     config.ldap_uid_conversion_enabled  = ENV['LDAP_UID_CONVERSION_ENABLED'] == 'true'
     config.ldap_uid_conversion_search   = ENV.fetch('LDAP_UID_CONVERSION_SEARCH', '.,- ')
     config.ldap_uid_conversion_replace  = ENV.fetch('LDAP_UID_CONVERSION_REPLACE', '_')
-  end
-end
-
-# Devise 4.9 still reads `Rails.application.secrets`, deprecated in Rails 7.1.
-# This app only uses SECRET_KEY_BASE (upstream #27578).
-class Devise::SecretKeyFinder
-  def find
-    @application.secret_key_base
   end
 end
