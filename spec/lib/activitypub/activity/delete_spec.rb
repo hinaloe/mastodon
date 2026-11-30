@@ -69,4 +69,122 @@ RSpec.describe ActivityPub::Activity::Delete do
       end
     end
   end
+
+  context 'when the deleted object is a quote authorization' do
+    subject { described_class.new(json, sender) }
+
+    let(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/bob') }
+    let(:quoter) { Fabricate(:account, domain: 'b.example.com') }
+    let(:quoting_status) { Fabricate(:status, account: quoter) }
+    let(:quoted_status) { Fabricate(:status, account: sender, uri: 'https://example.com/statuses/1234') }
+    let!(:quote) { Fabricate(:quote, approval_uri: 'https://example.com/approvals/1234', state: :accepted, status: quoting_status, quoted_status: quoted_status) }
+
+    let(:json) do
+      {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'foo',
+        type: 'Delete',
+        actor: ActivityPub::TagManager.instance.uri_for(sender),
+        object: object_json,
+        signature: 'foo',
+      }.deep_stringify_keys
+    end
+
+    context 'when referenced by URI' do
+      let(:object_json) { quote.approval_uri }
+
+      it 'revokes the quote' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+
+        expect(quote.reload.approval_uri).to be_nil
+        expect(quoting_status.reload).to_not be_nil
+      end
+
+      it 'distributes the quoting post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          subject.perform
+
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(quoting_status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
+    end
+
+    context 'when inlined' do
+      let(:object_json) do
+        {
+          type: 'QuoteAuthorization',
+          id: quote.approval_uri,
+          attributedTo: ActivityPub::TagManager.instance.uri_for(sender),
+          interactingObject: ActivityPub::TagManager.instance.uri_for(quoting_status),
+          interactionTarget: ActivityPub::TagManager.instance.uri_for(quoted_status),
+        }
+      end
+
+      it 'revokes the quote' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+      end
+    end
+
+    context 'when sent by someone else than the quoted account' do
+      subject { described_class.new(json, other) }
+
+      let(:other) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/mallory') }
+      let(:object_json) { quote.approval_uri }
+
+      it 'does not revoke the quote' do
+        expect { subject.perform }
+          .to_not(change { quote.reload.state })
+      end
+    end
+
+    context 'when the quoting post has been soft-deleted' do
+      let(:object_json) { quote.approval_uri }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      before do
+        quoting_status.discard
+      end
+
+      it 'revokes the quote without distributing or forwarding the post' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+
+        expect(quote.approval_uri).to be_nil
+        expect(DistributionWorker.jobs).to be_empty
+        expect(ActivityPub::LowPriorityDeliveryWorker.jobs).to be_empty
+      end
+    end
+
+    context 'when another post claimed the same authorization' do
+      let(:object_json) { quote.approval_uri }
+      let(:claiming_status) { Fabricate(:status, account: Fabricate(:account, domain: 'mallory.example.com')) }
+      let!(:claiming_quote) { Fabricate(:quote, approval_uri: nil, state: :pending, status: claiming_status, quoted_status: quoted_status) }
+
+      it 'revokes the quote which was given the authorization' do
+        expect { subject.perform }
+          .to change { quote.reload.state }.to('revoked')
+          .and(not_change { claiming_quote.reload.state })
+      end
+    end
+
+    context 'when the quote was never accepted' do
+      let!(:quote) { Fabricate(:quote, approval_uri: nil, state: :pending, status: quoting_status, quoted_status: quoted_status) }
+      let(:object_json) { 'https://example.com/approvals/1234' }
+
+      it 'does not change the quote' do
+        expect { subject.perform }
+          .to_not(change { quote.reload.state })
+      end
+    end
+  end
 end

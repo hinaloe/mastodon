@@ -32,18 +32,55 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
         Tombstone.find_or_create_by(uri: object_uri, account: @account)
       end
 
-      @status   = Status.find_by(uri: object_uri, account: @account)
-      @status ||= Status.find_by(uri: @object['atomUri'], account: @account) if @object.is_a?(Hash) && @object['atomUri'].present?
-
-      return if @status.nil?
-
-      forwarder.forward! if forwarder.forwardable?
-      delete_now!
+      case object_type
+      when 'QuoteAuthorization'
+        revoke_quote
+      when 'Note', 'Question'
+        delete_status
+      else
+        delete_status || revoke_quote
+      end
     end
   end
 
-  def forwarder
-    @forwarder ||= ActivityPub::Forwarder.new(@account, @json, @status)
+  def object_type
+    @object['type'] if @object.is_a?(Hash)
+  end
+
+  def delete_status
+    @status   = Status.find_by(uri: object_uri, account: @account)
+    @status ||= Status.find_by(uri: @object['atomUri'], account: @account) if @object.is_a?(Hash) && @object['atomUri'].present?
+
+    return if @status.nil?
+
+    forwarder = ActivityPub::Forwarder.new(@account, @json, @status)
+    forwarder.forward! if forwarder.forwardable?
+    delete_now!
+
+    true
+  end
+
+  # Deleting a `QuoteAuthorization` revokes the approval of a quote. Only the
+  # quoted account can do so, which the lookup ensures.
+  def revoke_quote
+    @quote = Quote.find_by(approval_uri: object_uri, quoted_account: @account, state: [:pending, :accepted])
+    return if @quote.nil?
+
+    # The quoting post may have been soft-deleted, which hides it from the
+    # default scope, but the quote must still be revoked in case it is restored
+    quoting_status = @quote.status || Status.with_discarded.find_by(id: @quote.status_id)
+    return if quoting_status.nil?
+
+    @quote.status = quoting_status
+
+    unless quoting_status.discarded?
+      forwarder = ActivityPub::Forwarder.new(@account, @json, quoting_status)
+      forwarder.forward! if forwarder.forwardable?
+    end
+
+    @quote.reject!
+
+    DistributionWorker.perform_async(@quote.status_id, { 'update' => true, 'skip_notifications' => true }) unless quoting_status.discarded?
   end
 
   def delete_now!

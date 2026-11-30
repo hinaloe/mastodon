@@ -570,4 +570,275 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do
       expect(status.reload.edited_at.to_s).to eq '2021-09-08 22:39:25 UTC'
     end
   end
+
+  describe 'quotes' do
+    let!(:status) { Fabricate(:status, text: 'Hello world', uri: 'https://example.com/statuses/1234', account: Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/alice')) }
+    let(:quoted_account) { Fabricate(:account, domain: 'quoted.example.com', uri: 'https://quoted.example.com/users/bob') }
+    let(:quoted_status) { Fabricate(:status, account: quoted_account, uri: 'https://quoted.example.com/statuses/1') }
+    let(:second_quoted_status) { Fabricate(:status, account: quoted_account, uri: 'https://quoted.example.com/statuses/2') }
+    let(:approval_uri) { 'https://quoted.example.com/approvals/1' }
+    let(:updated) { nil }
+
+    let(:payload) do
+      {
+        '@context': [
+          'https://www.w3.org/ns/activitystreams',
+          {
+            quote: { '@id': 'https://w3id.org/fep/044f#quote', '@type': '@id' },
+            quoteAuthorization: { '@id': 'https://w3id.org/fep/044f#quoteAuthorization', '@type': '@id' },
+          },
+        ],
+        id: 'https://example.com/statuses/1234',
+        type: 'Note',
+        content: 'Hello universe',
+        updated: updated,
+      }.merge(quote_attributes).compact
+    end
+
+    let(:quote_authorization_json) do
+      {
+        '@context': [
+          'https://www.w3.org/ns/activitystreams',
+          {
+            QuoteAuthorization: 'https://w3id.org/fep/044f#QuoteAuthorization',
+            gts: 'https://gotosocial.org/ns#',
+            interactingObject: { '@id': 'gts:interactingObject', '@type': '@id' },
+            interactionTarget: { '@id': 'gts:interactionTarget', '@type': '@id' },
+          },
+        ],
+        type: 'QuoteAuthorization',
+        id: approval_uri,
+        attributedTo: quoted_account.uri,
+        interactingObject: status.uri,
+        interactionTarget: quoted_status.uri,
+      }
+    end
+
+    before do
+      stub_request(:get, approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.to_json)
+    end
+
+    context 'when an unverified quote adds an approval link through an implicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: nil) }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'verifies the quote' do
+        subject.call(status, json)
+
+        expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
+      end
+
+      it 'distributes the post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          subject.call(status, json)
+
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
+    end
+
+    context 'when an unverified quote adds an approval link through an explicit update without other changes' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: nil) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:payload) { super().merge(content: 'Hello world') }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'distributes the post without notifying of an edit' do
+        Sidekiq::Testing.fake! do
+          subject.call(status, json)
+
+          expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
+          expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true, 'skip_notifications' => true })
+        ensure
+          Sidekiq::Worker.clear_all
+        end
+      end
+    end
+
+    context 'when an unverified quote adds an approval link through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: nil) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'verifies the quote' do
+        subject.call(status, json)
+
+        expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
+      end
+    end
+
+    context 'when a verified quote removes its approval link through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri } }
+
+      it 'unverifies the quote' do
+        subject.call(status, json)
+
+        expect(quote.reload).to have_attributes(approval_uri: nil, state: 'pending')
+      end
+    end
+
+    context 'when the status adds a verifiable quote through an explicit update' do
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'adds a verified quote' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(quoted_status: quoted_status, approval_uri: approval_uri, state: 'accepted')
+      end
+    end
+
+    context 'when the status adds a verifiable quote of a reblog through an explicit update' do
+      let(:quoted_status) { Fabricate(:status, account: quoted_account, reblog: Fabricate(:status), uri: 'https://quoted.example.com/statuses/1') }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'does not accept the quote' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(quoted_status: nil, approval_uri: nil, state: 'pending')
+      end
+    end
+
+    context 'when the status adds an unverifiable quote through an implicit update' do
+      let(:quote_attributes) { { quote: quoted_status.uri } }
+
+      it 'does not add a quote' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to be_nil
+      end
+    end
+
+    context 'when a quote of a deleted post is changed to quote an existing post through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: nil, approval_uri: nil, state: :deleted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'verifies the quote again' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(id: quote.id, quoted_status: quoted_status, approval_uri: approval_uri, state: 'accepted')
+        expect(status.edited_at).to_not be_nil
+      end
+    end
+
+    context 'when the verification of a quote added by an explicit update fails unexpectedly' do
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      around do |example|
+        Sidekiq::Testing.fake! do
+          example.run
+          Sidekiq::Worker.clear_all
+        end
+      end
+
+      before do
+        allow(ActivityPub::VerifyQuoteService).to receive(:new).and_return(instance_double(ActivityPub::VerifyQuoteService))
+        allow(ActivityPub::VerifyQuoteService.new).to receive(:call).and_raise(TypeError)
+      end
+
+      it 'saves and distributes the edit' do
+        subject.call(status, json)
+
+        expect(status.reload).to have_attributes(text: 'Hello universe', edited_at: be_present)
+        expect(status.quote).to have_attributes(state: 'pending')
+        expect(DistributionWorker).to have_enqueued_sidekiq_job(status.id, { 'update' => true })
+      end
+    end
+
+    context 'when an edited status receives an older version without update date' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:quote_attributes) { { quote: quoted_status.uri, quoteAuthorization: 'https://quoted.example.com/approvals/old' } }
+
+      before do
+        status.update!(edited_at: Time.utc(2021, 9, 8, 22, 39, 25))
+      end
+
+      it 'ignores the older version' do
+        subject.call(status, json)
+
+        expect(quote.reload).to have_attributes(approval_uri: approval_uri, state: 'accepted')
+        expect(status.reload.text).to eq 'Hello world'
+        expect(a_request(:get, 'https://quoted.example.com/approvals/old')).to_not have_been_made
+      end
+    end
+
+    context 'when the status removes a verified quote through an implicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:quote_attributes) { {} }
+
+      it 'does not remove the quote' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to eq quote
+      end
+    end
+
+    context 'when the status removes a verified quote through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { {} }
+
+      it 'removes the quote' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to be_nil
+        expect { quote.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+
+    context 'when the status swaps a verified quote with an unverifiable quote through an implicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:quote_attributes) { { quote: second_quoted_status.uri, quoteAuthorization: approval_uri } }
+
+      it 'does not change the quote' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(id: quote.id, quoted_status: quoted_status, state: 'accepted')
+      end
+    end
+
+    context 'when the status swaps a verified quote with an ID-less Tombstone through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: { type: 'Tombstone' } } }
+
+      it 'replaces the quote with a deleted one' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(quoted_status: nil, state: 'deleted')
+        expect { quote.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+
+    context 'when the status swaps a verified quote with another verifiable quote through an explicit update' do
+      let!(:quote) { Fabricate(:quote, status: status, quoted_status: quoted_status, approval_uri: approval_uri, state: :accepted) }
+      let(:second_approval_uri) { 'https://quoted.example.com/approvals/2' }
+      let(:updated) { '2021-09-08T22:39:25Z' }
+      let(:quote_attributes) { { quote: second_quoted_status.uri, quoteAuthorization: second_approval_uri } }
+
+      before do
+        stub_request(:get, second_approval_uri).to_return(headers: { 'Content-Type': 'application/activity+json' }, body: quote_authorization_json.merge(id: second_approval_uri, interactionTarget: second_quoted_status.uri).to_json)
+      end
+
+      it 'replaces the quote with a verified one' do
+        subject.call(status, json)
+
+        expect(status.reload.quote).to have_attributes(quoted_status: second_quoted_status, approval_uri: second_approval_uri, state: 'accepted')
+        expect { quote.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it 'records the change as an edit' do
+        subject.call(status, json)
+
+        expect(status.reload.edited_at).to_not be_nil
+      end
+    end
+  end
 end

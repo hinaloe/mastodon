@@ -2,6 +2,7 @@ import escapeTextContentForBrowser from 'escape-html';
 import emojify from '../../features/emoji/emoji';
 import { unescapeHTML } from '../../utils/html';
 import { expandSpoilers } from '../../initial_state';
+import { isQuotedStatusDisplayed } from '../../utils/quotes';
 
 const domParser = new DOMParser();
 
@@ -9,6 +10,24 @@ const makeEmojiMap = record => record.emojis.reduce((obj, emoji) => {
   obj[`:${emoji.shortcode}:`] = emoji;
   return obj;
 }, {});
+
+// Quote posts start with a "RE: <link>" paragraph for software that does
+// not support quotes, which is redundant with the quoted post shown below
+export function stripQuoteFallback(text) {
+  // A template is used as its contents are inert (no image is loaded)
+  const wrapper = document.createElement('template');
+  wrapper.innerHTML = text;
+
+  const fallback = wrapper.content.querySelector('.quote-inline');
+
+  if (!fallback) {
+    return text;
+  }
+
+  fallback.remove();
+
+  return wrapper.innerHTML;
+}
 
 export function searchTextFromRawStatus (status) {
   const spoilerText   = status.spoiler_text || '';
@@ -58,10 +77,23 @@ export function normalizeStatus(status, normalOldStatus) {
     normalStatus.poll = status.poll.id;
   }
 
+  // The quoted post itself is imported separately, keep only its id
+  if (status.quote) {
+    const quotedStatusId = status.quote.quoted_status ? status.quote.quoted_status.id : status.quote.quoted_status_id;
+
+    normalStatus.quote = {
+      state: status.quote.state,
+      quoted_status: quotedStatusId || null,
+    };
+  }
+
   // Only calculate these values when status first encountered and
   // when the underlying values change. Otherwise keep the ones
   // already in the reducer
-  if (normalOldStatus && normalOldStatus.get('content') === normalStatus.content && normalOldStatus.get('spoiler_text') === normalStatus.spoiler_text) {
+  const oldQuote = normalOldStatus && normalOldStatus.get('quote');
+  const stripFallback = isQuotedStatusDisplayed(normalStatus.quote);
+
+  if (normalOldStatus && normalOldStatus.get('content') === normalStatus.content && normalOldStatus.get('spoiler_text') === normalStatus.spoiler_text && !!normalOldStatus.get('quote') === !!normalStatus.quote && isQuotedStatusDisplayed(oldQuote && oldQuote.toJS ? oldQuote.toJS() : oldQuote) === stripFallback) {
     normalStatus.search_index = normalOldStatus.get('search_index');
     normalStatus.contentHtml = normalOldStatus.get('contentHtml');
     normalStatus.spoilerHtml = normalOldStatus.get('spoilerHtml');
@@ -70,7 +102,7 @@ export function normalizeStatus(status, normalOldStatus) {
   } else {
     // If the status has a CW but no contents, treat the CW as if it were the
     // status' contents, to avoid having a CW toggle with seemingly no effect.
-    if (normalStatus.spoiler_text && !normalStatus.content) {
+    if (normalStatus.spoiler_text && !normalStatus.content && !normalStatus.quote) {
       normalStatus.content = normalStatus.spoiler_text;
       normalStatus.spoiler_text = '';
     }
@@ -83,6 +115,10 @@ export function normalizeStatus(status, normalOldStatus) {
     normalStatus.contentHtml  = emojify(normalStatus.content, emojiMap);
     normalStatus.spoilerHtml  = emojify(escapeTextContentForBrowser(spoilerText), emojiMap);
     normalStatus.hidden       = expandSpoilers ? false : spoilerText.length > 0 || normalStatus.sensitive;
+
+    if (stripFallback) {
+      normalStatus.contentHtml = stripQuoteFallback(normalStatus.contentHtml);
+    }
 
     if (normalStatus.url && !(normalStatus.url.startsWith('http://') || normalStatus.url.startsWith('https://'))) {
       normalStatus.url = null;

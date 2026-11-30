@@ -7,11 +7,17 @@ class ActivityPub::FetchRemoteStatusService < BaseService
   DISCOVERIES_PER_REQUEST = 1000
 
   # Should be called when uri has already been checked for locality
-  def call(uri, prefetched_body: nil, on_behalf_of: nil, expected_actor_uri: nil, request_id: nil)
+  # @param depth [Integer] Number of posts fetched synchronously to get to
+  #   this one, used to bound chains of quote posts
+  # @param raise_on_temporary_error [Boolean] Raise
+  #   `Mastodon::UnexpectedResponseError` on server errors and redirects
+  #   instead of returning nil, so that the caller can retry later
+  def call(uri, prefetched_body: nil, on_behalf_of: nil, expected_actor_uri: nil, request_id: nil, depth: nil, raise_on_temporary_error: false)
+    @depth = depth || 0
     @request_id = request_id || "#{Time.now.utc.to_i}-status-#{uri}"
     @json = begin
       if prefetched_body.nil?
-        fetch_resource(uri, true, on_behalf_of)
+        fetch_resource(uri, true, on_behalf_of, raise_on_temporary_error: raise_on_temporary_error)
       else
         body_to_json(prefetched_body, compare_id: uri)
       end
@@ -51,7 +57,7 @@ class ActivityPub::FetchRemoteStatusService < BaseService
       return nil if discoveries > DISCOVERIES_PER_REQUEST
     end
 
-    ActivityPub::Activity.factory(activity_json, actor, request_id: @request_id).perform
+    ActivityPub::Activity.factory(activity_json, actor, request_id: @request_id, depth: @depth).perform
   end
 
   private

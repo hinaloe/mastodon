@@ -76,13 +76,17 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     @unresolved_mentions  = []
     @silenced_account_ids = []
     @params               = {}
+    @quote                = nil
+    @quote_uri            = nil
+    @quote_approval_uri   = nil
 
     process_status_params
     process_tags
     process_audience
+    process_quote
 
     ApplicationRecord.transaction do
-      @status = Status.create!(@params)
+      @status = Status.create!(@params.merge(quote: @quote))
       attach_tags(@status)
       attach_counts(@status)
     end
@@ -90,6 +94,7 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     resolve_thread(@status)
     resolve_unresolved_mentions(@status)
     fetch_replies(@status)
+    fetch_and_verify_quote
     distribute
     forward_for_reply
   end
@@ -209,6 +214,16 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
         process_emoji tag
       end
     end
+  end
+
+  def process_quote
+    @quote_uri = @status_parser.quote_uri
+    return unless @status_parser.quote?
+
+    # The approval URI is only stored once verified (GHSA-q4g8-82c5-9h33)
+    @quote_approval_uri = @status_parser.quote_approval_uri
+    @quote_approval_uri = nil if unsupported_uri_scheme?(@quote_approval_uri) || TagManager.instance.local_url?(@quote_approval_uri)
+    @quote = Quote.new(account: @account, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)
   end
 
   def process_hashtag(tag)
@@ -364,6 +379,21 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
 
     uri = value_or_id(collection)
     ActivityPub::FetchRepliesWorker.perform_async(status.id, uri, { 'request_id' => @options[:request_id]}) unless uri.nil?
+  end
+
+  def fetch_and_verify_quote
+    # There is nothing to verify about a quote of a deleted post
+    return if @quote.nil? || @quote.deleted?
+
+    ActivityPub::VerifyQuoteService.new.call(@quote, @quote_approval_uri, fetchable_quoted_uri: @quote_uri, request_id: @options[:request_id], depth: @options[:depth])
+  rescue *ActivityPub::VerifyQuoteService::TEMPORARY_ERRORS
+    ActivityPub::RefetchAndVerifyQuoteWorker.perform_in(rand(30..600).seconds, @quote.id, @quote_uri, { 'request_id' => @options[:request_id], 'approval_uri' => @quote_approval_uri })
+  rescue *ActivityPub::VerifyQuoteService::PERMANENT_ERRORS => e
+    Rails.logger.debug { "Error verifying quote of #{@status.uri}: #{e}" }
+  rescue => e
+    # The post is already saved, so failing here would leave it
+    # undistributed, as retries of the activity would find it and stop
+    Rails.logger.warn "Unexpected error verifying quote of #{@status.uri}: #{e.class}: #{e.message}"
   end
 
   def conversation_from_uri(uri)

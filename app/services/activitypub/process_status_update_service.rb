@@ -18,12 +18,18 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @account                   = status.account
     @media_attachments_changed = false
     @poll_changed              = false
+    @quote_changed             = false
+    @quote                     = nil
+    @quote_approval_uri        = nil
     @request_id                = request_id
 
     return @status if !expected_type? || already_updated_more_recently?
 
     if @status_parser.edited_at.present? && (@status.edited_at.nil? || @status_parser.edited_at > @status.edited_at)
       handle_explicit_update!
+    elsif @status.edited_at.present? && (@status_parser.edited_at.nil? || @status_parser.edited_at < @status.edited_at)
+      # This is an older update, reject it
+      return @status
     else
       handle_implicit_update!
     end
@@ -35,6 +41,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
 
   def handle_explicit_update!
     last_edit_date = @status.edited_at.presence || @status.created_at
+    previous_quote_state = @status.quote&.state
 
     # Only allow processing one create/update per status at a time
     with_lock("create:#{@uri}") do
@@ -42,15 +49,21 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
         record_previous_edit!
         update_media_attachments!
         update_poll!
+        update_quote!
         update_immediate_attributes!
         update_metadata!
         update_counts!
         create_edits!
       end
 
+      fetch_and_verify_quote!(@quote, @quote_approval_uri, @status_parser.quote_uri) if @quote.present?
       queue_poll_notifications!
 
-      next unless significant_changes?
+      unless significant_changes?
+        # Approval changes are not edits, so do not notify of them
+        broadcast_updates!(skip_notifications: true) if @status.quote&.state != previous_quote_state
+        next
+      end
 
       reset_preview_card!
       broadcast_updates!
@@ -60,11 +73,17 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
   end
 
   def handle_implicit_update!
+    previous_quote_state = @status.quote&.state
+
     with_lock("create:#{@uri}") do
       update_poll!(allow_significant_changes: false)
       queue_poll_notifications!
+      update_quote_approval!
       update_counts!
     end
+
+    # Approval changes are not edits, so do not notify of them
+    broadcast_updates!(skip_notifications: true) if @status.quote&.state != previous_quote_state
   end
 
   def update_media_attachments!
@@ -157,7 +176,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @status.sensitive    = @account.sensitized? || @status_parser.sensitive || false
     @status.language     = @status_parser.language
 
-    @significant_changes = text_significantly_changed? || @status.spoiler_text_changed? || @media_attachments_changed || @poll_changed
+    @significant_changes = text_significantly_changed? || @status.spoiler_text_changed? || @media_attachments_changed || @poll_changed || @quote_changed
 
     @status.edited_at = @status_parser.edited_at if significant_changes?
 
@@ -253,6 +272,81 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     end
   end
 
+  # This method is only concerned with approval and skips other meaningful
+  # changes, as it is used instead of `update_quote!` in implicit updates
+  def update_quote_approval!
+    quote_uri = @status_parser.quote_uri
+    return unless quote_uri.present? && @status.quote.present?
+
+    quote = @status.quote
+    return if quote.deleted?
+    return if quote.quoted_status.present? && (ActivityPub::TagManager.instance.uri_for(quote.quoted_status) != quote_uri || quote.quoted_status.local?)
+
+    approval_uri = @status_parser.quote_approval_uri
+    approval_uri = nil if unsupported_uri_scheme?(approval_uri) || TagManager.instance.local_url?(approval_uri)
+
+    quote.update(approval_uri: nil, state: :pending, legacy: @status_parser.legacy_quote?) if quote.approval_uri.present? && quote.approval_uri != @status_parser.quote_approval_uri
+
+    fetch_and_verify_quote!(quote, approval_uri, quote_uri)
+  end
+
+  def update_quote!
+    quote_uri = @status_parser.quote_uri
+
+    if @status_parser.quote?
+      approval_uri = @status_parser.quote_approval_uri
+      approval_uri = nil if unsupported_uri_scheme?(approval_uri) || TagManager.instance.local_url?(approval_uri)
+
+      if @status.quote.present?
+        # If the quoted post has changed, discard the old object and create a new one
+        if @status.quote.quoted_status.present? && ActivityPub::TagManager.instance.uri_for(@status.quote.quoted_status) != quote_uri
+          @status.quote.destroy
+          @status.association(:quote).reset
+          quote = Quote.create(status: @status, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)
+          @quote_changed = true
+        else
+          quote = @status.quote
+          quote.update(approval_uri: nil, state: :pending, legacy: @status_parser.legacy_quote?) if quote.approval_uri.present? && quote.approval_uri != approval_uri
+
+          if @status_parser.deleted_quote? && !quote.deleted?
+            quote.update(state: :deleted)
+            @quote_changed = true
+          elsif !@status_parser.deleted_quote? && quote.deleted?
+            # The post now quotes an existing post instead of a deleted one
+            quote.update(state: :pending, approval_uri: nil, legacy: @status_parser.legacy_quote?)
+            @quote_changed = true
+          end
+        end
+      else
+        quote = Quote.create(status: @status, approval_uri: nil, legacy: @status_parser.legacy_quote?, state: @status_parser.deleted_quote? ? :deleted : :pending)
+        @quote_changed = true
+      end
+
+      # There is nothing to verify about a quote of a deleted post
+      @quote = quote unless quote.deleted?
+      @quote_approval_uri = approval_uri
+
+      quote.save
+    elsif @status.quote.present?
+      @quote = nil
+      @status.quote.destroy!
+      @status.association(:quote).reset
+      @quote_changed = true
+    end
+  end
+
+  def fetch_and_verify_quote!(quote, approval_uri, quote_uri)
+    ActivityPub::VerifyQuoteService.new.call(quote, approval_uri, fetchable_quoted_uri: quote_uri, request_id: @request_id)
+  rescue *ActivityPub::VerifyQuoteService::TEMPORARY_ERRORS
+    ActivityPub::RefetchAndVerifyQuoteWorker.perform_in(rand(30..600).seconds, quote.id, quote_uri, { 'request_id' => @request_id, 'approval_uri' => approval_uri })
+  rescue *ActivityPub::VerifyQuoteService::PERMANENT_ERRORS => e
+    Rails.logger.debug { "Error verifying quote of #{@status.uri}: #{e}" }
+  rescue => e
+    # The edit is already saved, so failing here would leave it neither
+    # distributed nor forwarded
+    Rails.logger.warn "Unexpected error verifying quote of #{@status.uri}: #{e.class}: #{e.message}"
+  end
+
   def expected_type?
     equals_or_includes_any?(@json['type'], ActivityPub::Activity::SUPPORTED_TYPES) || equals_or_includes_any?(@json['type'], ActivityPub::Activity::CONVERTED_TYPES)
   end
@@ -298,8 +392,11 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     LinkCrawlWorker.perform_in(rand(1..59).seconds, @status.id)
   end
 
-  def broadcast_updates!
-    ::DistributionWorker.perform_async(@status.id, { 'update' => true })
+  def broadcast_updates!(skip_notifications: false)
+    options = { 'update' => true }
+    options['skip_notifications'] = true if skip_notifications
+
+    ::DistributionWorker.perform_async(@status.id, options)
   end
 
   def update_counts!

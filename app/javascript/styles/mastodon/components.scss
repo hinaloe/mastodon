@@ -909,6 +909,115 @@
   max-height: 20px * 15; // 15 lines is roughly above 500 characters
 }
 
+.status__quote {
+  display: block;
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid lighten($ui-base-color, 8%);
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 18px;
+  color: $primary-text-color;
+  cursor: pointer;
+  overflow: hidden;
+  word-wrap: break-word;
+
+  &:hover,
+  &:focus {
+    background: lighten($ui-base-color, 4%);
+    outline: 0;
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    margin-bottom: 6px;
+    overflow: hidden;
+
+    .account__avatar {
+      flex: 0 0 auto;
+      margin-right: 6px;
+    }
+
+    .display-name {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .display-name__html,
+    .display-name__account {
+      display: inline;
+      margin-right: 4px;
+    }
+  }
+
+  &__content {
+    max-height: 18px * 6;
+    overflow: hidden;
+
+    p {
+      margin-bottom: 18px;
+      white-space: pre-wrap;
+      unicode-bidi: plaintext;
+
+      &:last-child {
+        margin-bottom: 0;
+      }
+    }
+
+    a {
+      color: $secondary-text-color;
+      text-decoration: none;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+
+    .emojione {
+      width: 18px;
+      height: 18px;
+      margin: -3px 0 0;
+    }
+  }
+
+  &__spoiler,
+  &__media {
+    color: $dark-text-color;
+  }
+
+  &__media {
+    margin-top: 6px;
+  }
+
+  &--unavailable {
+    color: $dark-text-color;
+    cursor: default;
+
+    &:hover,
+    &:focus {
+      background: transparent;
+    }
+  }
+
+  &__reveal {
+    display: inline;
+    margin-left: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: $highlight-text-color;
+    font-size: inherit;
+    cursor: pointer;
+
+    &:hover,
+    &:focus {
+      text-decoration: underline;
+    }
+  }
+}
+
 .status__content__read-more-button {
   display: block;
   font-size: 15px;

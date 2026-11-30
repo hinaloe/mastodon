@@ -1,0 +1,84 @@
+# frozen_string_literal: true
+
+# == Schema Information
+#
+# Table name: quotes
+#
+#  id                :bigint(8)        not null, primary key
+#  account_id        :bigint(8)        not null
+#  status_id         :bigint(8)        not null
+#  quoted_status_id  :bigint(8)
+#  quoted_account_id :bigint(8)
+#  state             :integer          default("pending"), not null
+#  legacy            :boolean          default(FALSE), not null
+#  approval_uri      :string
+#  activity_uri      :string
+#  created_at        :datetime         not null
+#  updated_at        :datetime         not null
+#
+
+# A post quoting another post (FEP-044f). Only remote quote posts are
+# received for now; the quote is shown once the quoted account approved it.
+class Quote < ApplicationRecord
+  enum :state,
+       { pending: 0, accepted: 1, rejected: 2, revoked: 3, deleted: 4 },
+       validate: true
+
+  belongs_to :status
+  belongs_to :quoted_status, class_name: 'Status', optional: true
+
+  belongs_to :account
+  belongs_to :quoted_account, class_name: 'Account', optional: true
+
+  before_validation :set_accounts
+  validates :approval_uri, absence: true, if: -> { quoted_account&.local? }
+  validate :validate_visibility
+  validate :validate_original_quoted_status
+
+  after_commit :reset_parent_cache!
+
+  # The approval URI is only stored once it has been verified, so that an
+  # unverified post cannot claim somebody else's authorization
+  def accept!(approval_uri: nil)
+    if approval_uri.present?
+      update!(state: :accepted, approval_uri: approval_uri)
+    else
+      update!(state: :accepted)
+    end
+  end
+
+  def reject!
+    if accepted?
+      update!(state: :revoked, approval_uri: nil)
+    elsif !revoked?
+      update!(state: :rejected, approval_uri: nil)
+    end
+  end
+
+  # Quotes that do not use FEP-044f (e.g. `_misskey_quote`) are only
+  # displayed as quotes if they have been approved
+  def acceptable?
+    accepted? || !legacy?
+  end
+
+  private
+
+  def reset_parent_cache!
+    Rails.cache.delete("statuses/#{status_id}") if status_id.present?
+  end
+
+  def set_accounts
+    self.account = status.account
+    self.quoted_account = quoted_status&.account
+  end
+
+  def validate_visibility
+    return if account_id == quoted_account_id || quoted_status.nil? || quoted_status.distributable?
+
+    errors.add(:quoted_status_id, :visibility_mismatch)
+  end
+
+  def validate_original_quoted_status
+    errors.add(:quoted_status_id, :reblog_unallowed) if quoted_status&.reblog?
+  end
+end

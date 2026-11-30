@@ -134,3 +134,27 @@ RSpec.describe FanOutOnWriteService, type: :service do
     end
   end
 end
+
+RSpec.describe FanOutOnWriteService, type: :service do
+  describe 'distributing an update' do
+    let(:status) { Fabricate(:status) }
+    let(:booster) { Fabricate(:account) }
+
+    before do
+      Fabricate(:status, account: booster, reblog: status)
+      allow(LocalNotificationWorker).to receive(:push_bulk)
+    end
+
+    it 'notifies the accounts who boosted the post' do
+      described_class.new.call(status, update: true)
+
+      expect(LocalNotificationWorker).to have_received(:push_bulk)
+    end
+
+    it 'does not notify them when asked not to' do
+      described_class.new.call(status, update: true, skip_notifications: true)
+
+      expect(LocalNotificationWorker).to_not have_received(:push_bulk)
+    end
+  end
+end

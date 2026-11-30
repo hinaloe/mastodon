@@ -19,7 +19,9 @@ class FetchLinkCardService < BaseService
     @status       = status
     @original_url = parse_urls
 
-    return if @original_url.nil? || @status.preview_cards.any?
+    # Quote posts show the quoted post instead of a link preview, as upstream,
+    # but legacy quotes (e.g. Misskey-style) are only shown once accepted
+    return if @original_url.nil? || @status.preview_cards.any? || @status.quote&.acceptable?
 
     @url = @original_url.to_s
 
@@ -77,9 +79,9 @@ class FetchLinkCardService < BaseService
         links    = document.css('a')
 
         # Mastodon 4.5 and later start quote posts with a "RE: <link>"
-        # paragraph for servers that do not support quotes. Prefer the other
-        # links, but keep the quoted post as a fallback, as its card is the
-        # closest thing to showing the quote here.
+        # paragraph for servers that do not support quotes. Posts recorded as
+        # quotes get no card at all, but for others, prefer the other links
+        # and keep the quoted post as a fallback.
         links = links.partition { |a| a.ancestors('.quote-inline').empty? }.flatten
 
         links.filter_map { |a| Addressable::URI.parse(a['href']) unless skip_link?(a) }.filter_map(&:normalize)

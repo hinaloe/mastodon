@@ -145,7 +145,44 @@ class ActivityPub::Parser::StatusParser
     end
   end
 
+  QUOTE_KEYS = %w(quote _misskey_quote quoteUrl quoteUri).freeze
+
+  def quote?
+    QUOTE_KEYS.any? { |key| @object[key].present? }
+  end
+
+  def deleted_quote?
+    @object['quote'].is_a?(Hash) && @object['quote']['type'] == 'Tombstone'
+  end
+
+  def quote_uri
+    QUOTE_KEYS.filter_map do |key|
+      string_uri(as_array(@object[key]).first)
+    end.first
+  end
+
+  # Quotes using other properties than the FEP-044f one
+  def legacy_quote?
+    !@object.key?('quote')
+  end
+
+  # The inlined quote; out of the attributes we support, only
+  # `https://w3id.org/fep/044f#quote` explicitly supports inlined objects
+  def quoted_object
+    as_array(@object['quote']).first
+  end
+
+  def quote_approval_uri
+    string_uri(as_array(@object['quoteAuthorization']).first)
+  end
+
   private
+
+  # Like `value_or_id`, but ignoring anything else than a string
+  def string_uri(value)
+    value = value['id'] if value.is_a?(Hash)
+    value if value.is_a?(String)
+  end
 
   def audience_to
     as_array(@object['to'] || @json['to']).map { |x| value_or_id(x) }

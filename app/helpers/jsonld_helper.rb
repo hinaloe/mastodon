@@ -92,6 +92,15 @@ module JsonLdHelper
     uri.nil? || !uri.start_with?('http://', 'https://')
   end
 
+  def non_matching_uri_hosts?(base_url, comparison_url)
+    return true if unsupported_uri_scheme?(comparison_url)
+
+    needle   = Addressable::URI.parse(comparison_url).host
+    haystack = Addressable::URI.parse(base_url).host
+
+    !haystack.casecmp(needle).zero?
+  end
+
   def invalid_origin?(url)
     return true if unsupported_uri_scheme?(url)
 
@@ -225,9 +234,9 @@ module JsonLdHelper
     end
   end
 
-  def fetch_resource(uri, id_is_known, on_behalf_of = nil)
+  def fetch_resource(uri, id_is_known, on_behalf_of = nil, raise_on_temporary_error: false)
     unless id_is_known
-      json = fetch_resource_without_id_validation(uri, on_behalf_of)
+      json = fetch_resource_without_id_validation(uri, on_behalf_of, raise_on_temporary_error)
 
       return if !json.is_a?(Hash) || unsupported_uri_scheme?(json['id'])
 
@@ -237,7 +246,7 @@ module JsonLdHelper
     # The final fetch must not follow redirects, otherwise an open redirect on
     # the origin of `uri` could be used to serve an attacker-controlled
     # document under that origin's identifier
-    json = fetch_resource_without_id_validation(uri, on_behalf_of, allow_redirects: false)
+    json = fetch_resource_without_id_validation(uri, on_behalf_of, raise_on_temporary_error, allow_redirects: false)
     json.present? && json['id'] == uri ? json : nil
   end
 
@@ -268,7 +277,7 @@ module JsonLdHelper
   def body_to_json(body, compare_id: nil)
     json = body.is_a?(String) ? Oj.load(body, mode: :strict) : body
 
-    return if compare_id.present? && json['id'] != compare_id
+    return if compare_id.present? && (!json.is_a?(Hash) || json['id'] != compare_id)
 
     json
   rescue Oj::ParseError

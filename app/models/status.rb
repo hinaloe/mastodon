@@ -69,6 +69,7 @@ class Status < ApplicationRecord
   has_many :mentions, dependent: :destroy, inverse_of: :status
   has_many :active_mentions, -> { active }, class_name: 'Mention', inverse_of: :status
   has_many :media_attachments, dependent: :nullify
+  has_many :quotes, foreign_key: 'quoted_status_id', inverse_of: :quoted_status, dependent: :nullify
 
   has_and_belongs_to_many :tags
   has_and_belongs_to_many :preview_cards
@@ -76,9 +77,10 @@ class Status < ApplicationRecord
   has_one :notification, as: :activity, dependent: :destroy
   has_one :status_stat, inverse_of: :status
   has_one :poll, inverse_of: :status, dependent: :destroy
+  has_one :quote, inverse_of: :status, dependent: :destroy
 
   validates :uri, uniqueness: true, presence: true, unless: :local?
-  validates :text, presence: true, unless: -> { with_media? || reblog? }
+  validates :text, presence: true, unless: -> { with_media? || reblog? || with_quote? }
   validates_with StatusLengthValidator
   validates_with DisallowedHashtagsValidator
   validates :reblog, uniqueness: { scope: :account }, if: :reblog?
@@ -131,6 +133,26 @@ class Status < ApplicationRecord
                      active_mentions: { account: :account_stat },
                    ],
                    thread: { account: :account_stat }
+
+  # Quotes are not part of the cached associations, as the quoted post would
+  # otherwise be frozen into the cache of the quoting post; they are loaded
+  # separately with `preload_quotes`.
+  QUOTE_ASSOCIATIONS = {
+    quote: {
+      quoted_status: [
+        :application,
+        :media_attachments,
+        :conversation,
+        :status_stat,
+        :tags,
+        :preview_cards,
+        :preloadable_poll,
+        :quote,
+        { account: [:account_stat, :user] },
+        { active_mentions: { account: :account_stat } },
+      ],
+    },
+  }.freeze
 
   delegate :domain, to: :account, prefix: true
 
@@ -231,6 +253,10 @@ class Status < ApplicationRecord
 
   def with_preview_card?
     preview_cards.any?
+  end
+
+  def with_quote?
+    quote.present?
   end
 
   def non_sensitive_with_media?
@@ -356,6 +382,16 @@ class Status < ApplicationRecord
 
     def pins_map(status_ids, account_id)
       StatusPin.select('status_id').where(status_id: status_ids).where(account_id: account_id).each_with_object({}) { |p, h| h[p.status_id] = true }
+    end
+
+    # Loads the quotes of the given posts and of the posts they reblog, and the
+    # quoted posts, discarding any quote coming from the cache
+    def preload_quotes(statuses)
+      records = statuses.compact.flat_map { |status| [status, status.reblog] }.compact.uniq
+      return if records.empty?
+
+      records.each { |status| status.association(:quote).reset }
+      ActiveRecord::Associations::Preloader.new(records: records, associations: QUOTE_ASSOCIATIONS).call
     end
 
     def reload_stale_associations!(cached_items)

@@ -47,7 +47,11 @@ module CacheConcern
       end
     end
 
-    raw.filter_map { |item| cached_keys_with_value[item.id] || uncached[item.id] }
+    results = raw.filter_map { |item| cached_keys_with_value[item.id] || uncached[item.id] }
+
+    klass.preload_quotes(results) if klass.respond_to?(:preload_quotes)
+
+    results
   end
 
   def cache_collection_paginated_by_id(raw, klass, limit, options)
