@@ -1278,6 +1278,11 @@ ja:
       too_few_options: は複数必要です
       too_many_options: は%{max}個までです
   preferences:
+    feature_policies:
+      followers: フォロワーのみ
+      nobody: 誰にも許可しない
+      profile: プロフィールの設定に従う
+      public: 誰でも
     other: その他
     posting_defaults: デフォルトの投稿設定
     public_timelines: 公開タイムライン

@@ -160,6 +160,7 @@ ja:
       read:accounts: アカウント情報の読み取り
       read:blocks: ブロックの読み取り
       read:bookmarks: ブックマークの読み取り
+      read:collections: アカウントのコレクションの読み取り
       read:favourites: お気に入りの読み取り
       read:filters: フィルターの読み取り
       read:follows: フォローの読み取り
@@ -173,6 +174,7 @@ ja:
       write:accounts: プロフィールの変更
       write:blocks: ユーザーのブロックやドメインの非表示
       write:bookmarks: 投稿のブックマーク登録
+      write:collections: アカウントのコレクションへの掲載の管理
       write:conversations: 会話のミュートと削除
       write:favourites: 投稿のお気に入り登録
       write:filters: フィルターの変更

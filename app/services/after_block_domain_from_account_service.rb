@@ -14,6 +14,7 @@ class AfterBlockDomainFromAccountService < BaseService
     remove_follows!
     reject_existing_followers!
     reject_pending_follow_requests!
+    revoke_collection_items!
   end
 
   private
@@ -38,6 +39,13 @@ class AfterBlockDomainFromAccountService < BaseService
     FollowRequest.where(target_account: @account).where(account: Account.where(domain: @domain)).includes(:account).reorder(nil).find_each do |follow_request|
       reject_follow!(follow_request)
     end
+  end
+
+  # Remove the account from the collections (FEP-7aa9) of the blocked domain
+  def revoke_collection_items!
+    return unless @account.collection_items.accepted.joins(collection: :account).exists?(accounts: { domain: @domain })
+
+    RevokeDisallowedCollectionItemsWorker.perform_async(@account.id)
   end
 
   def reject_follow!(follow)

@@ -277,6 +277,13 @@ class User < ApplicationRecord
     Status::QUOTE_POLICIES.include?(policy) ? policy : 'public'
   end
 
+  # Who can feature the account in collections (FEP-7aa9), one of
+  # `Account::FEATURE_POLICY_SETTINGS`. Unlike other settings, it is stored on
+  # the account, which remote servers learn it from.
+  def setting_feature_policy
+    account.feature_policy_setting
+  end
+
   def allows_digest_emails?
     settings.notification_emails['digest']
   end

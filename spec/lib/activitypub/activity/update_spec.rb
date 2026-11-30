@@ -210,4 +210,49 @@ RSpec.describe ActivityPub::Activity::Update do
       end
     end
   end
+
+  context 'with a `FeaturedCollection` object' do
+    subject { described_class.new(json, sender) }
+
+    let(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor/1') }
+    let(:collection) { Fabricate(:remote_collection, account: sender, name: 'old name', discoverable: false) }
+    let(:featured_collection_json) do
+      {
+        '@context' => 'https://www.w3.org/ns/activitystreams',
+        'id' => collection.uri,
+        'type' => 'FeaturedCollection',
+        'attributedTo' => sender.uri,
+        'name' => 'Cool people',
+        'summary' => 'People you should follow.',
+        'totalItems' => 0,
+        'sensitive' => false,
+        'discoverable' => true,
+        'published' => '2026-03-09T15:19:25Z',
+        'updated' => Time.now.utc.iso8601,
+      }
+    end
+    let(:json) do
+      {
+        '@context' => 'https://www.w3.org/ns/activitystreams',
+        'type' => 'Update',
+        'actor' => sender.uri,
+        'object' => featured_collection_json,
+      }
+    end
+
+    it 'updates the collection' do
+      expect { subject.perform }
+        .to change { collection.reload.name }.to('Cool people')
+        .and change { collection.reload.discoverable }.to(true)
+    end
+
+    context 'when the collection belongs to another server' do
+      let(:sender) { Fabricate(:account, domain: 'other.example.com', uri: 'https://other.example.com/actor/1') }
+      let(:collection) { Fabricate(:remote_collection, name: 'old name') }
+
+      it 'does not update it' do
+        expect { subject.perform }.to_not(change { collection.reload.name })
+      end
+    end
+  end
 end

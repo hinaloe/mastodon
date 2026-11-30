@@ -49,5 +49,12 @@ describe Settings::Preferences::OtherController do
       expect(response).to redirect_to(settings_preferences_other_path)
       expect(user.reload.setting_default_quote_policy).to eq 'followers'
     end
+
+    it 'updates who can feature the account in collections' do
+      put :update, params: { user: { setting_feature_policy: 'nobody' } }
+
+      expect(response).to redirect_to(settings_preferences_other_path)
+      expect(user.reload.setting_feature_policy).to eq 'nobody'
+    end
   end
 end

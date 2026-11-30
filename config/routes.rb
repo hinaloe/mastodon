@@ -84,6 +84,7 @@ Rails.application.routes.draw do
     resources :collections, only: [:show], module: :activitypub
     resource :followers_synchronization, only: [:show], module: :activitypub
     resources :quote_authorizations, only: [:show], module: :activitypub
+    resources :feature_authorizations, only: [:show], module: :activitypub
   end
 
   resource :inbox, only: [:create], module: :activitypub
@@ -363,6 +364,14 @@ Rails.application.routes.draw do
 
     # JSON / REST API
     namespace :v1 do
+      resources :collections, only: [:show] do
+        resources :items, only: [], controller: 'collection_items' do
+          member do
+            post :revoke
+          end
+        end
+      end
+
       resources :statuses, only: [:create, :show, :update, :destroy] do
         scope module: :statuses do
           resources :reblogged_by, controller: :reblogged_by_accounts, only: :index
@@ -513,6 +522,8 @@ Rails.application.routes.draw do
         resources :lists, only: :index, controller: 'accounts/lists'
         resources :identity_proofs, only: :index, controller: 'accounts/identity_proofs'
         resources :featured_tags, only: :index, controller: 'accounts/featured_tags'
+        resources :collections, only: :index
+        resources :in_collections, only: :index
 
         member do
           post :follow

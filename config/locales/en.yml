@@ -1320,6 +1320,11 @@ en:
       too_few_options: must have more than one item
       too_many_options: can't contain more than %{max} items
   preferences:
+    feature_policies:
+      followers: Followers only
+      nobody: Nobody
+      profile: Follow my profile settings
+      public: Anyone
     other: Other
     posting_defaults: Posting defaults
     public_timelines: Public timelines

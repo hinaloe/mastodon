@@ -70,6 +70,77 @@ RSpec.describe ActivityPub::Activity::Delete do
     end
   end
 
+  context 'when the deleted object is a feature authorization' do
+    subject { described_class.new(json, sender) }
+
+    let(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/bob') }
+    let(:approval_uri) { 'https://example.com/feature_authorizations/1' }
+    let!(:collection_item) do
+      Fabricate(:collection_item, account: sender, collection: Fabricate(:remote_collection, uri: 'https://other.example.com/collections/1'), uri: 'https://other.example.com/featured_items/1', object_uri: sender.uri, approval_uri:, approval_last_verified_at: 1.hour.ago)
+    end
+
+    let(:json) do
+      {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'foo',
+        type: 'Delete',
+        actor: ActivityPub::TagManager.instance.uri_for(sender),
+        object: object_json,
+        signature: 'foo',
+      }.deep_stringify_keys
+    end
+
+    context 'when referenced by URI' do
+      let(:object_json) { approval_uri }
+
+      it 'stops featuring the account' do
+        expect { subject.perform }
+          .to change { collection_item.reload.state }.from('accepted').to('rejected')
+
+        expect(collection_item.collection.items_for).to be_empty
+      end
+    end
+
+    context 'when inlined' do
+      let(:object_json) do
+        {
+          type: 'FeatureAuthorization',
+          id: approval_uri,
+          interactingObject: collection_item.collection.uri,
+          interactionTarget: sender.uri,
+        }
+      end
+
+      it 'stops featuring the account' do
+        expect { subject.perform }
+          .to change { collection_item.reload.state }.from('accepted').to('rejected')
+      end
+    end
+
+    context 'when sent by someone else than the featured account' do
+      subject { described_class.new(json, other) }
+
+      let(:other) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/users/mallory') }
+      let(:object_json) { approval_uri }
+
+      it 'does not change the item' do
+        expect { subject.perform }
+          .to_not(change { collection_item.reload.state })
+      end
+    end
+
+    context 'when sent by the author of the collection' do
+      subject { described_class.new(json, collection_item.collection.account) }
+
+      let(:object_json) { approval_uri }
+
+      it 'does not change the item' do
+        expect { subject.perform }
+          .to_not(change { collection_item.reload.state })
+      end
+    end
+  end
+
   context 'when the deleted object is a quote authorization' do
     subject { described_class.new(json, sender) }
 

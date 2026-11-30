@@ -48,6 +48,12 @@ RSpec.describe DeleteAccountService, type: :service do
       }.from([1]).to([0])
     end
 
+    it 'removes the account from the collections featuring it' do
+      item = Fabricate(:collection_item, account: account)
+
+      expect { subject }.to change { CollectionItem.exists?(item.id) }.from(true).to(false)
+    end
+
     it 'deletes associated target notifications' do
       expect { subject }.to change {
         [

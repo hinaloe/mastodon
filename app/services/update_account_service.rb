@@ -9,6 +9,7 @@ class UpdateAccountService < BaseService
       next unless ret
 
       authorize_all_follow_requests(account) if was_locked && !account.locked
+      revoke_disallowed_collection_items(account)
       check_links(account)
       process_hashtags(account)
     end
@@ -25,6 +26,14 @@ class UpdateAccountService < BaseService
     AuthorizeFollowWorker.push_bulk(follow_requests) do |req|
       [req.account_id, req.target_account_id]
     end
+  end
+
+  # Who can feature the account in collections depends on these settings
+  # until the account chooses its policy
+  def revoke_disallowed_collection_items(account)
+    return unless account.saved_change_to_discoverable? || account.saved_change_to_locked?
+
+    RevokeDisallowedCollectionItemsWorker.perform_async(account.id)
   end
 
   def check_links(account)

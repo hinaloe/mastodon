@@ -11,6 +11,8 @@ class ActivityPub::Activity::Update < ActivityPub::Activity
       update_account
     elsif supported_object_type? || converted_object_type?
       update_status
+    elsif equals_or_includes_any?(@object['type'], %w(FeaturedCollection))
+      update_collection
     end
   end
 
@@ -40,6 +42,13 @@ class ActivityPub::Activity::Update < ActivityPub::Activity
     return if @status.nil?
 
     ActivityPub::ProcessStatusUpdateService.new.call(@status, @object, request_id: @options[:request_id], activity_json: @json)
+  end
+
+  # A collection (FEP-7aa9) of the account
+  def update_collection
+    return reject_payload! if invalid_origin?(object_uri)
+
+    ActivityPub::ProcessFeaturedCollectionService.new.call(@account, @object, request_id: @options[:request_id])
   end
 
   def object_too_old?

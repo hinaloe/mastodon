@@ -35,10 +35,12 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
       case object_type
       when 'QuoteAuthorization'
         revoke_quote
+      when 'FeatureAuthorization'
+        revoke_feature_authorization
       when 'Note', 'Question'
         delete_status
       else
-        delete_status || revoke_quote
+        delete_status || revoke_quote || revoke_feature_authorization
       end
     end
   end
@@ -81,6 +83,22 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
     @quote.reject!
 
     DistributionWorker.perform_async(@quote.status_id, { 'update' => true, 'skip_notifications' => true }) unless quoting_status.discarded?
+  end
+
+  # Deleting a `FeatureAuthorization` (FEP-7aa9) revokes the consent of a
+  # remote account to be featured in a remote collection. Only the featured
+  # account can do so, which the lookup ensures. Unlike upstream, which only
+  # handles this for local collections, the item is refused here, so that it
+  # is no longer shown until a new authorization is verified.
+  def revoke_feature_authorization
+    return if non_matching_uri_hosts?(@account.uri, object_uri)
+
+    collection_item = CollectionItem.where.not(state: :rejected).find_by(approval_uri: object_uri, account_id: @account.id)
+    return if collection_item.nil?
+
+    collection_item.update!(state: :rejected, approval_last_verified_at: nil)
+
+    true
   end
 
   def delete_now!

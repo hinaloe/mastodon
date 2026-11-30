@@ -41,4 +41,64 @@ describe ActivityPub::ActorSerializer do
       expect(subject['indexable']).to be false
     end
   end
+
+  describe 'interaction policy' do
+    let(:account) { Fabricate(:account, discoverable: true) }
+
+    it 'defines the terms in its context' do
+      extensions = subject['@context'].find { |item| item.is_a?(Hash) }
+      expect(extensions.keys).to include('interactionPolicy', 'canFeature', 'automaticApproval')
+    end
+
+    context 'when actor is discoverable' do
+      it 'includes an automatic policy allowing everyone' do
+        expect(subject).to include('interactionPolicy' => {
+          'canFeature' => {
+            'automaticApproval' => ['https://www.w3.org/ns/activitystreams#Public'],
+          },
+        })
+      end
+
+      context 'when actor is locked' do
+        let(:account) { Fabricate(:account, discoverable: true, locked: true) }
+
+        it 'includes an automatic policy allowing followers' do
+          expect(subject).to include('interactionPolicy' => {
+            'canFeature' => {
+              'automaticApproval' => [subject['followers']],
+            },
+          })
+          expect(subject['followers']).to eq ActivityPub::TagManager.instance.followers_uri_for(account)
+        end
+      end
+    end
+
+    context 'when actor is not discoverable' do
+      let(:account) { Fabricate(:account, discoverable: false) }
+
+      it 'includes an automatic policy limited to the actor itself' do
+        expect(subject).to include('interactionPolicy' => {
+          'canFeature' => {
+            'automaticApproval' => [ActivityPub::TagManager.instance.uri_for(account)],
+          },
+        })
+      end
+    end
+
+    context 'when the actor chose who can feature them' do
+      let(:account) { Fabricate(:account, discoverable: false, feature_approval_policy: Account.feature_approval_policy_for('followers')) }
+
+      it 'includes the chosen policy' do
+        expect(subject).to include('interactionPolicy' => {
+          'canFeature' => {
+            'automaticApproval' => [ActivityPub::TagManager.instance.followers_uri_for(account)],
+          },
+        })
+      end
+    end
+
+    it 'does not point to featured collections, which local accounts do not have' do
+      expect(subject).to_not have_key('featuredCollections')
+    end
+  end
 end
