@@ -2,6 +2,8 @@
 
 # Implemented according to HTTP signatures (Draft 6)
 # <https://tools.ietf.org/html/draft-cavage-http-signatures-06>
+# and, when the request has a Signature-Input header, RFC 9421 HTTP Message
+# Signatures <https://www.rfc-editor.org/rfc/rfc9421> (see HttpMessageSignature)
 module SignatureVerification
   extend ActiveSupport::Concern
 
@@ -62,7 +64,7 @@ module SignatureVerification
   end
 
   def signature_key_id
-    signature_params['keyId']
+    http_message_signature? ? http_message_signature.key_id : signature_params['keyId']
   rescue SignatureVerificationError
     nil
   end
@@ -71,6 +73,8 @@ module SignatureVerification
     return @signed_request_account if defined?(@signed_request_account)
 
     raise SignatureVerificationError, 'Request not signed' unless signed_request?
+    return http_message_signature_account if http_message_signature?
+
     raise SignatureVerificationError, 'Incompatible request signature. keyId and signature are required' if missing_required_signature_parameters?
     raise SignatureVerificationError, 'Unsupported signature algorithm (only rsa-sha256 and hs2019 are supported)' unless %w(rsa-sha256 hs2019).include?(signature_algorithm)
     raise SignatureVerificationError, 'Signed request date outside acceptable time window' unless matches_time_window?
@@ -104,6 +108,47 @@ module SignatureVerification
   end
 
   private
+
+  def http_message_signature?
+    HttpMessageSignature.signed?(request)
+  end
+
+  def http_message_signature
+    @http_message_signature ||= HttpMessageSignature.new(request)
+  end
+
+  # Same steps as the draft-cavage path in #signed_request_account: look up
+  # the key, verify, and on failure refresh the key once and verify again.
+  # Errors are rescued by #signed_request_account.
+  def http_message_signature_account
+    signature = http_message_signature
+    missing_parameters = signature.missing_signature_parameters
+
+    raise SignatureVerificationError, "Incompatible request signature. #{missing_parameters.to_sentence} are required" if missing_parameters
+    raise SignatureVerificationError, "Unsupported signature algorithm (only #{HttpMessageSignature::SUPPORTED_ALGORITHM} is supported)" unless signature.algorithm_supported?
+    raise SignatureVerificationError, 'Signed request date outside acceptable time window' unless within_time_window?(signature.created_time, signature.expires_time) && !signature.expired?
+
+    signature.verify_signature_strength!
+    signature.verify_body_digest!
+
+    account = account_from_key_id(signature.key_id)
+
+    raise SignatureVerificationError, "Public key not found for key #{signature.key_id}" if account.nil?
+
+    return @signed_request_account = account if signature.verified?(account)
+
+    account = stoplight_wrap_request { account.possibly_stale? ? account.refresh! : account_refresh_key(account) }
+
+    raise SignatureVerificationError, "Public key not found for key #{signature.key_id}" if account.nil?
+
+    return @signed_request_account = account if signature.verified?(account)
+
+    @signature_verification_failure_reason = "Verification failed for #{account.username}@#{account.domain} #{account.uri} using RFC 9421 HTTP Message Signatures (#{HttpMessageSignature::SUPPORTED_ALGORITHM})"
+    @signed_request_account = nil
+  rescue HttpMessageSignature::MalformedHeaderError
+    @signature_verification_failure_code = 400
+    raise
+  end
 
   def signature_params
     @signature_params ||= begin
@@ -195,6 +240,10 @@ module SignatureVerification
       return false
     end
 
+    within_time_window?(created_time, expires_time)
+  end
+
+  def within_time_window?(created_time, expires_time)
     expires_time ||= created_time + 5.minutes unless created_time.nil?
     expires_time = [expires_time, created_time + EXPIRATION_WINDOW_LIMIT].min unless created_time.nil?
 

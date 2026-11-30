@@ -37,6 +37,30 @@ describe ApplicationController, type: :controller do
     end
   end
 
+  # Production logs signature_key_id through lograge on every signed request,
+  # so it must never raise
+  context 'with an RFC 9421 signature' do
+    let(:signature_input) { 'sig1=("@method" "@target-uri");created=1703066400;keyid="https://example.com/actor#main-key"' }
+
+    before do
+      get :success
+
+      request.headers['Signature-Input'] = signature_input
+    end
+
+    describe '#signature_key_id' do
+      it 'returns the keyid' do
+        request.headers['Signature'] = 'sig1=:AAAA:'
+        expect(controller.signature_key_id).to eq 'https://example.com/actor#main-key'
+      end
+
+      it 'returns nil for a malformed signature' do
+        request.headers['Signature'] = 'sig1=1'
+        expect(controller.signature_key_id).to be_nil
+      end
+    end
+  end
+
   context 'with signature header' do
     let!(:author) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/actor') }
 

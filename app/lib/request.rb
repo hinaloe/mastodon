@@ -62,6 +62,7 @@ end
 
 class Request
   REQUEST_TARGET = '(request-target)'
+  RFC9421_RETRY_STATUSES = [400, 401].freeze
 
   # We enforce a 5s timeout on DNS resolving, 5s timeout on socket opening
   # and 5s timeout on the TLS handshake, meaning the worst case should take
@@ -105,6 +106,13 @@ class Request
   def perform
     begin
       response = http_client.public_send(@verb, @url.to_s, @options.merge(headers: headers))
+
+      # Servers that reject draft-cavage signatures may accept RFC 9421 ones,
+      # so try once more with an RFC 9421 signature, as Mastodon 5.0 does
+      if @account.present? && RFC9421_RETRY_STATUSES.include?(response.code)
+        discard_response!(response)
+        response = perform_rfc9421_signed_request
+      end
     rescue => e
       raise e.class, "#{e.message} on #{@url}", e.backtrace[0]
     end
@@ -146,6 +154,44 @@ class Request
   end
 
   private
+
+  def perform_rfc9421_signed_request
+    http_client.public_send(@verb, @url.to_s, @options.merge(headers: rfc9421_headers))
+  end
+
+  # Headers signed with RFC 9421 HTTP Message Signatures instead of
+  # draft-cavage: covers @method, @target-uri and, with a body,
+  # Content-Digest, as Mastodon 5.0 does. Signed by hand over a throwaway
+  # HTTP::Request rather than through linzer's HTTP::Feature, so that the
+  # request still goes through the given (possibly persistent) client.
+  def rfc9421_headers
+    # Receivers rebuild @target-uri from the Host header, so it needs the
+    # port when that is not the default one
+    headers = @headers.without(REQUEST_TARGET, 'Digest').merge('Host' => @url.port.present? ? "#{@url.host}:#{@url.port}" : @url.host)
+
+    # Mastodon requires Content-Digest on every POST, even without a body
+    with_digest = @options.key?(:body) || @verb == :post
+    headers     = headers.merge('Content-Digest' => "sha-256=:#{Digest::SHA256.base64digest(@options[:body].to_s)}:") if with_digest
+
+    # The fragment is never sent, so it must not be signed as part of @target-uri
+    message    = Linzer::Message.new(HTTP::Request.new(verb: @verb, uri: @url.omit(:fragment).to_s, headers: headers))
+    components = with_digest ? %w(@method @target-uri content-digest) : %w(@method @target-uri)
+    key        = Linzer::RSA::Key.new(@keypair, id: key_id, digest: 'SHA256')
+
+    headers.merge(Linzer.sign(key, message, components).to_h)
+  end
+
+  # Reads off (or drops) the response to the first attempt, so that the
+  # connection can carry the retry
+  def discard_response!(response)
+    if http_client.persistent?
+      response.extend(ClientLimit).body_with_limit
+    else
+      http_client.close
+    end
+  rescue Mastodon::LengthValidationError
+    http_client.close
+  end
 
   def set_common_headers!
     @headers[REQUEST_TARGET]    = "#{@verb} #{@url.path}"
