@@ -37,6 +37,36 @@ RSpec.describe ActivityPub::Activity::Flag do
       end
     end
 
+    context 'when the reported account is remote and replied to a local account' do
+      let(:flagged) { Fabricate(:account, domain: 'other.example', uri: 'https://other.example/actor') }
+      let(:local_account) { Fabricate(:account) }
+      let(:status) { Fabricate(:status, account: flagged, uri: 'https://other.example/statuses/1', thread: Fabricate(:status, account: local_account)) }
+
+      before do
+        subject.perform
+      end
+
+      it 'creates a report' do
+        report = Report.find_by(account: sender, target_account: flagged)
+
+        expect(report).to_not be_nil
+        expect(report.status_ids).to eq [status.id]
+      end
+    end
+
+    context 'when the reported account is remote and did not reply to a local account' do
+      let(:flagged) { Fabricate(:account, domain: 'other.example', uri: 'https://other.example/actor') }
+      let(:status) { Fabricate(:status, account: flagged, uri: 'https://other.example/statuses/1') }
+
+      before do
+        subject.perform
+      end
+
+      it 'does not create a report' do
+        expect(Report.find_by(account: sender, target_account: flagged)).to be_nil
+      end
+    end
+
     context 'when the report comment is excessively long' do
       subject do
         described_class.new({

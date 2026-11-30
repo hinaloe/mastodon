@@ -34,6 +34,49 @@ RSpec.describe ReportService, type: :service do
       report = subject.call(source_account, remote_account, forward: true)
       expect(report.uri).to_not be_nil
     end
+
+    context 'when reporting a reply' do
+      let(:remote_thread_account) { Fabricate(:account, domain: 'foo.com', protocol: :activitypub, inbox_url: 'http://foo.com/inbox') }
+      let(:reported_status) { Fabricate(:status, account: remote_account, thread: Fabricate(:status, account: remote_thread_account)) }
+
+      before do
+        stub_request(:post, 'http://foo.com/inbox').to_return(status: 200)
+      end
+
+      it 'forwards to both servers when both are chosen' do
+        subject.call(source_account, remote_account, status_ids: [reported_status.id], forward: true, forward_to_domains: [remote_account.domain, remote_thread_account.domain])
+        expect(a_request(:post, 'http://foo.com/inbox')).to have_been_made
+        expect(a_request(:post, 'http://example.com/inbox')).to have_been_made
+      end
+
+      it 'forwards only to the replied-to server when only it is chosen' do
+        report = subject.call(source_account, remote_account, status_ids: [reported_status.id], forward: true, forward_to_domains: [remote_thread_account.domain])
+        expect(a_request(:post, 'http://foo.com/inbox')).to have_been_made
+        expect(a_request(:post, 'http://example.com/inbox')).to_not have_been_made
+        expect(report.forwarded).to be false
+      end
+
+      context 'when the replied-to account is on the same server, which has a shared inbox' do
+        let(:remote_account) { Fabricate(:account, domain: 'example.com', protocol: :activitypub, inbox_url: 'http://example.com/inbox', shared_inbox_url: 'http://example.com/shared') }
+        let(:remote_thread_account) { Fabricate(:account, domain: 'example.com', protocol: :activitypub, inbox_url: 'http://example.com/other-inbox', shared_inbox_url: 'http://example.com/shared') }
+
+        before do
+          stub_request(:post, 'http://example.com/shared').to_return(status: 200)
+        end
+
+        it 'forwards the report only once' do
+          subject.call(source_account, remote_account, status_ids: [reported_status.id], forward: true)
+          expect(a_request(:post, 'http://example.com/inbox')).to have_been_made.once
+          expect(a_request(:post, 'http://example.com/shared')).to_not have_been_made
+        end
+      end
+
+      it 'forwards only to the origin server by default' do
+        subject.call(source_account, remote_account, status_ids: [reported_status.id], forward: true)
+        expect(a_request(:post, 'http://foo.com/inbox')).to_not have_been_made
+        expect(a_request(:post, 'http://example.com/inbox')).to have_been_made
+      end
+    end
   end
 
   context 'when the reported status is a DM' do
