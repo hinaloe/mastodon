@@ -34,6 +34,16 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
         get :context, params: { id: status.id }
         expect(response).to have_http_status(200)
       end
+
+      context 'with a remote post whose replies were not fetched recently' do
+        let(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), uri: 'https://example.com/statuses/1', created_at: 1.hour.ago) }
+
+        it 'queues fetching its replies' do
+          allow(ActivityPub::FetchAllRepliesWorker).to receive(:perform_async)
+          get :context, params: { id: status.id }
+          expect(ActivityPub::FetchAllRepliesWorker).to have_received(:perform_async).with(status.id)
+        end
+      end
     end
 
     describe 'POST #create' do
