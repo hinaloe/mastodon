@@ -402,6 +402,44 @@ RSpec.describe ActivityPub::Activity::Create do
         end
       end
 
+      context 'with likes and shares counts' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            likes: { id: 'https://example.com/likes', type: 'Collection', totalItems: 50 },
+            shares: { id: 'https://example.com/shares', type: 'Collection', totalItems: 100 },
+          }
+        end
+
+        it 'stores the counts reported by the origin server' do
+          status = sender.statuses.first
+
+          expect(status.untrusted_favourites_count).to eq 50
+          expect(status.untrusted_reblogs_count).to eq 100
+        end
+      end
+
+      context 'with likes and shares given as URLs' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            likes: 'https://example.com/likes',
+            shares: 'https://example.com/shares',
+          }
+        end
+
+        it 'creates the status without counts' do
+          status = sender.statuses.first
+
+          expect(status).to_not be_nil
+          expect(status.untrusted_favourites_count).to be_nil
+        end
+      end
+
       context 'with mentions missing href' do
         let(:object_json) do
           {

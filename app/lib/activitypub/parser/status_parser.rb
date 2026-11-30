@@ -113,6 +113,16 @@ class ActivityPub::Parser::StatusParser
     end
   end
 
+  # Number of favourites and boosts as counted by the origin server
+  # (Mastodon 4.3 and later), to show the same numbers as there
+  def favourites_count
+    total_items(@object['likes'])
+  end
+
+  def reblogs_count
+    total_items(@object['shares'])
+  end
+
   # Newer servers send regional codes such as zh-TW or pt-BR, and do not
   # always use the same case. This version only knows base languages, so
   # fall back to them, as language filters would otherwise hide those posts.
@@ -155,5 +165,9 @@ class ActivityPub::Parser::StatusParser
 
   def name_language_map?
     @object['nameMap'].is_a?(Hash) && !@object['nameMap'].empty?
+  end
+
+  def total_items(collection)
+    collection['totalItems'] if collection.is_a?(Hash) && collection['totalItems'].is_a?(Integer)
   end
 end
