@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
 class ActivityPub::Parser::StatusParser
+  include FormattingHelper
   include JsonLdHelper
+
+  NORMALIZED_LOCALE_NAMES = LanguagesHelper::SUPPORTED_LOCALES.keys.index_by(&:downcase).freeze
 
   # @param [Hash] json
   # @param [Hash] magic_values
@@ -37,6 +40,28 @@ class ActivityPub::Parser::StatusParser
     elsif content_language_map?
       @object['contentMap'].values.first
     end
+  end
+
+  # Text to store, which for converted object types (articles, pages…) is
+  # built from their title, summary and link. The summary is HTML.
+  def processed_text
+    return text || '' unless converted_object_type?
+
+    [
+      title.presence && "<h2>#{title}</h2>",
+      spoiler_text.presence,
+      linkify(url || uri),
+    ].compact.join("\n\n")
+  end
+
+  def processed_spoiler_text
+    return '' if converted_object_type?
+
+    spoiler_text || ''
+  end
+
+  def converted_object_type?
+    equals_or_includes_any?(@object['type'], ActivityPub::Activity::CONVERTED_TYPES)
   end
 
   def spoiler_text
@@ -88,7 +113,19 @@ class ActivityPub::Parser::StatusParser
     end
   end
 
+  # Newer servers send regional codes such as zh-TW or pt-BR, and do not
+  # always use the same case. This version only knows base languages, so
+  # fall back to them, as language filters would otherwise hide those posts.
   def language
+    lang = raw_language_code
+    return if lang.blank?
+
+    NORMALIZED_LOCALE_NAMES.fetch(lang.downcase.to_sym) do
+      NORMALIZED_LOCALE_NAMES.fetch(lang.split(/[-_]/).first.to_s.downcase.to_sym, lang)
+    end.to_s
+  end
+
+  def raw_language_code
     if content_language_map?
       @object['contentMap'].keys.first
     elsif name_language_map?
