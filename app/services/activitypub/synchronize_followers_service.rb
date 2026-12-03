@@ -57,6 +57,10 @@ class ActivityPub::SynchronizeFollowersService < BaseService
     collection = fetch_collection(collection['first']) if collection['first'].present?
     return unless collection.is_a?(Hash)
 
+    # Abort if we'd have to paginate through more than one page of followers,
+    # as we would otherwise remove every follower missing from the first page
+    return if collection['next'].present?
+
     case collection['type']
     when 'Collection', 'CollectionPage'
       collection['items']

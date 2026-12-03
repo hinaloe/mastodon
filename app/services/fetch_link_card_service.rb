@@ -76,6 +76,12 @@ class FetchLinkCardService < BaseService
         document = Nokogiri::HTML(@status.text)
         links    = document.css('a')
 
+        # Mastodon 4.5 and later start quote posts with a "RE: <link>"
+        # paragraph for servers that do not support quotes. Prefer the other
+        # links, but keep the quoted post as a fallback, as its card is the
+        # closest thing to showing the quote here.
+        links = links.partition { |a| a.ancestors('.quote-inline').empty? }.flatten
+
         links.filter_map { |a| Addressable::URI.parse(a['href']) unless skip_link?(a) }.filter_map(&:normalize)
       end
     end

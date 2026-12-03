@@ -210,6 +210,10 @@ RSpec.describe ActivityPub::LinkedDataSignature do
     it 'can be verified again' do
       expect(described_class.new(subject).verify_account!).to eq sender
     end
+
+    it 'adds the security context that defines the signature terms' do
+      expect(Array(subject['@context'])).to include('https://w3id.org/security/v1')
+    end
   end
 
   def realistic_activity
