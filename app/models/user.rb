@@ -94,7 +94,9 @@ class User < ApplicationRecord
   validates :invite_request, presence: true, on: :create, if: :invite_text_required?
 
   validates :locale, inclusion: I18n.available_locales.map(&:to_s), if: :locale?
-  validates_with BlacklistedEmailValidator, if: -> { !confirmed? }
+  # Only checked when the address changes, so that a block added later does
+  # not stop admins from approving or disabling a pending account
+  validates_with BlacklistedEmailValidator, if: -> { !confirmed? && will_save_change_to_email? }
   # Only checked for new records and e-mail changes, so that existing accounts
   # with addresses that predate this validation can still be saved
   validates :email, email_address: true, length: { maximum: 320 }, if: -> { new_record? || will_save_change_to_email? }
@@ -391,6 +393,17 @@ class User < ApplicationRecord
   end
 
   protected
+
+  # Devise before 5.0.3 only writes unconfirmed_email when its value
+  # changes, while it always writes a new confirmation_token. Two
+  # concurrent email changes can then leave the token of one request next
+  # to the address of the other, letting someone confirm an address they
+  # do not own (GHSA-57hq-95w6-v4fc, CVE-2026-32700). Marking the column
+  # as changed always writes it together with the token.
+  def postpone_email_change_until_confirmation_and_regenerate_confirmation_token
+    unconfirmed_email_will_change!
+    super
+  end
 
   def send_devise_notification(notification, *args, **kwargs)
     # This method can be called in `after_update` and `after_commit` hooks,
