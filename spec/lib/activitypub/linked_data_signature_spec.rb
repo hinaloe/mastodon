@@ -92,6 +92,81 @@ RSpec.describe ActivityPub::LinkedDataSignature do
         expect(subject.verify_account!).to be_nil
       end
     end
+
+    context 'with a realistic activity' do
+      let(:raw_json) { realistic_activity }
+      let(:json) { described_class.new(raw_json).sign!(sender) }
+
+      it 'returns creator' do
+        expect(subject.verify_account!).to eq sender
+      end
+    end
+
+    context 'when a signed activity is reshaped into an ambiguous document' do
+      # Each of these describes the very same RDF dataset as the signed
+      # activity, so the signature matches, but code reading the JSON tree
+      # would see something else.
+      let(:signature) { described_class.new(realistic_activity).sign!(sender)['signature'] }
+
+      shared_examples 'an ambiguous document' do
+        it 'canonicalizes to the same dataset as the signed activity' do
+          expect(canonicalize(raw_json)).to eq canonicalize(realistic_activity)
+        end
+
+        it 'returns nil' do
+          expect(subject.verify_account!).to be_nil
+        end
+      end
+
+      context 'when the object is split over an array' do
+        let(:raw_json) do
+          note = realistic_activity['object']
+          realistic_activity.merge('object' => [note.slice('id', 'type'), note.except('type')])
+        end
+
+        it_behaves_like 'an ambiguous document'
+      end
+
+      context 'when a node is described again in another place' do
+        let(:raw_json) do
+          activity = realistic_activity
+          activity['object'] = activity['object'].merge('attributedTo' => { 'id' => 'http://example.com/alice', 'name' => 'Alice' })
+          activity['actor'] = { 'id' => 'http://example.com/alice', 'type' => 'Person' }
+          activity
+        end
+
+        let(:signature) do
+          activity = realistic_activity
+          activity['actor'] = { 'id' => 'http://example.com/alice', 'type' => 'Person', 'name' => 'Alice' }
+          described_class.new(activity).sign!(sender)['signature']
+        end
+
+        it 'canonicalizes to the same dataset as the signed activity' do
+          signed = realistic_activity.merge('actor' => { 'id' => 'http://example.com/alice', 'type' => 'Person', 'name' => 'Alice' })
+          expect(canonicalize(raw_json)).to eq canonicalize(signed)
+        end
+
+        it 'returns nil' do
+          expect(subject.verify_account!).to be_nil
+        end
+      end
+    end
+
+    context 'when malformed nodes are added to a signed activity' do
+      # Statements that are not valid RDF used to be dropped silently, so they
+      # were not covered by the signature.
+      let(:signature) { described_class.new(realistic_activity).sign!(sender)['signature'] }
+
+      let(:raw_json) do
+        activity = realistic_activity
+        activity['object']['tag'] << { 'id' => 'https://exa mple.com/tags/1', 'type' => 'Mention', 'href' => 'http://example.com/bob', 'name' => '@bob' }
+        activity
+      end
+
+      it 'raises an error instead of verifying the document' do
+        expect { subject.verify_account! }.to raise_error(JSON::LD::JsonLdError)
+      end
+    end
   end
 
   describe '#sign!' do
@@ -109,6 +184,52 @@ RSpec.describe ActivityPub::LinkedDataSignature do
     it 'can be verified again' do
       expect(described_class.new(subject).verify_account!).to eq sender
     end
+  end
+
+  def realistic_activity
+    {
+      '@context' => [
+        'https://www.w3.org/ns/activitystreams',
+        {
+          'Hashtag' => 'as:Hashtag',
+          'sensitive' => 'as:sensitive',
+        },
+      ],
+      'id' => 'http://example.com/alice/statuses/1/activity',
+      'type' => 'Create',
+      'actor' => 'http://example.com/alice',
+      'published' => '2026-12-02T12:00:00Z',
+      'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+      'cc' => ['http://example.com/alice/followers', 'http://example.com/bob'],
+      'object' => {
+        'id' => 'http://example.com/alice/statuses/1',
+        'type' => 'Note',
+        'published' => '2026-12-02T12:00:00Z',
+        'attributedTo' => 'http://example.com/alice',
+        'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+        'cc' => ['http://example.com/alice/followers', 'http://example.com/bob'],
+        'sensitive' => false,
+        'content' => '<p>こんにちは <a href="http://example.com/tags/日本語">#日本語</a></p>',
+        'contentMap' => { 'ja' => '<p>こんにちは <a href="http://example.com/tags/日本語">#日本語</a></p>' },
+        'tag' => [
+          { 'type' => 'Hashtag', 'href' => 'http://example.com/tags/日本語', 'name' => '#日本語' },
+          { 'type' => 'Mention', 'href' => 'http://example.com/bob', 'name' => '@bob@example.com' },
+        ],
+        'attachment' => [
+          { 'type' => 'Document', 'mediaType' => 'image/png', 'url' => 'http://example.com/media/1.png', 'name' => '代替テキスト' },
+        ],
+        'replies' => {
+          'id' => 'http://example.com/alice/statuses/1/replies',
+          'type' => 'Collection',
+          'first' => {
+            'type' => 'CollectionPage',
+            'next' => 'http://example.com/alice/statuses/1/replies?page=true',
+            'partOf' => 'http://example.com/alice/statuses/1/replies',
+            'items' => [],
+          },
+        },
+      },
+    }
   end
 
   def sign(from_account, options, document)

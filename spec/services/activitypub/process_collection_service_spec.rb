@@ -153,6 +153,57 @@ RSpec.describe ActivityPub::ProcessCollectionService, type: :service do
         end
       end
 
+      context 'when receiving a forwarded activity signed with LD-Signatures' do
+        let(:note) do
+          {
+            'id' => 'http://example.com/account/statuses/1',
+            'type' => 'Note',
+            'attributedTo' => 'http://example.com/account',
+            'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+            'content' => '<p>Lorem ipsum</p>',
+            'tag' => [{ 'type' => 'Mention', 'href' => 'http://example.com/other_account', 'name' => '@other_account@example.com' }],
+          }
+        end
+
+        let(:signed_activity) do
+          ActivityPub::LinkedDataSignature.new(
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'id' => 'http://example.com/account/statuses/1/activity',
+            'type' => 'Create',
+            'actor' => 'http://example.com/account',
+            'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+            'object' => note
+          ).sign!(actor)
+        end
+
+        before do
+          stub_jsonld_contexts!
+          allow(ActivityPub::Activity).to receive(:factory)
+        end
+
+        it 'processes the activity as the signer' do
+          subject.call(Oj.dump(signed_activity), forwarder)
+
+          expect(ActivityPub::Activity).to have_received(:factory).with(hash_including('id' => 'http://example.com/account/statuses/1/activity'), actor, instance_of(Hash))
+        end
+
+        it 'does not process the activity when it is reshaped into an ambiguous document' do
+          forged = signed_activity.merge('object' => [note.slice('id', 'type'), note.except('type')])
+
+          subject.call(Oj.dump(forged), forwarder)
+
+          expect(ActivityPub::Activity).to_not have_received(:factory)
+        end
+
+        it 'does not process the activity when malformed nodes are added to it' do
+          forged = signed_activity.merge('object' => note.merge('tag' => note['tag'] + [{ 'id' => 'https://exa mple.com/tags/1', 'type' => 'Mention', 'href' => 'http://example.com/third_account', 'name' => '@third_account@example.com' }]))
+
+          expect { subject.call(Oj.dump(forged), forwarder) }.to_not raise_error
+
+          expect(ActivityPub::Activity).to_not have_received(:factory)
+        end
+      end
+
       context 'when receiving a fabricated status' do
         let!(:actor) do
           Fabricate(:account,
