@@ -150,6 +150,32 @@ RSpec.describe ActivityPub::LinkedDataSignature do
           expect(subject.verify_account!).to be_nil
         end
       end
+
+      context 'when a value object with a type is used under one of our terms' do
+        let(:raw_json) do
+          activity = realistic_activity
+          activity['object']['content'] = { '@value' => activity['object']['content'], '@type' => 'http://www.w3.org/2001/XMLSchema#string' }
+          activity
+        end
+
+        it_behaves_like 'an ambiguous document'
+      end
+    end
+
+    context 'when an undeclared term is added to a signed activity' do
+      # The ActivityStreams context maps undeclared terms to blank node
+      # predicates through `"@vocab": "_:"`, and these used to be dropped.
+      let(:signature) { described_class.new(realistic_activity).sign!(sender)['signature'] }
+
+      let(:raw_json) do
+        activity = realistic_activity
+        activity['object']['quoteUrl'] = 'http://example.com/bob/statuses/1'
+        activity
+      end
+
+      it 'raises an error instead of verifying the document' do
+        expect { subject.verify_account! }.to raise_error(JSON::LD::JsonLdError, /blank node/)
+      end
     end
 
     context 'when malformed nodes are added to a signed activity' do

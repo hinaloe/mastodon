@@ -195,6 +195,14 @@ RSpec.describe ActivityPub::ProcessCollectionService, type: :service do
           expect(ActivityPub::Activity).to_not have_received(:factory)
         end
 
+        it 'does not process the activity when an undeclared term is added to it' do
+          forged = signed_activity.merge('object' => note.merge('quoteUrl' => 'http://example.com/third_account/statuses/1'))
+
+          expect { subject.call(Oj.dump(forged), forwarder) }.to_not raise_error
+
+          expect(ActivityPub::Activity).to_not have_received(:factory)
+        end
+
         it 'does not process the activity when malformed nodes are added to it' do
           forged = signed_activity.merge('object' => note.merge('tag' => note['tag'] + [{ 'id' => 'https://exa mple.com/tags/1', 'type' => 'Mention', 'href' => 'http://example.com/third_account', 'name' => '@third_account@example.com' }]))
 
