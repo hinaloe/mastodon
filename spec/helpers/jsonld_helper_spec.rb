@@ -194,4 +194,77 @@ describe JsonLdHelper do
       end
     end
   end
+
+  describe '#ambiguous_jsonld_structure?' do
+    let(:note) do
+      {
+        'id' => 'https://example.com/notes/1',
+        'type' => 'Note',
+        'attributedTo' => 'https://example.com/users/alice',
+        'contentMap' => { 'ja' => '<p>こんにちは</p>' },
+        'tag' => [
+          { 'type' => 'Hashtag', 'href' => 'https://example.com/tags/日本語', 'name' => '#日本語' },
+          { 'type' => 'Mention', 'href' => 'https://example.com/users/bob', 'name' => '@bob' },
+        ],
+        'attachment' => [
+          { 'type' => 'Document', 'mediaType' => 'image/png', 'url' => 'https://example.com/media/1.png' },
+        ],
+        'replies' => {
+          'id' => 'https://example.com/notes/1/replies',
+          'type' => 'Collection',
+          'first' => { 'type' => 'CollectionPage', 'partOf' => 'https://example.com/notes/1/replies', 'items' => [] },
+        },
+      }
+    end
+
+    let(:activity) do
+      {
+        '@context' => 'https://www.w3.org/ns/activitystreams',
+        'id' => 'https://example.com/notes/1/activity',
+        'type' => 'Create',
+        'actor' => 'https://example.com/users/alice',
+        'object' => note,
+      }
+    end
+
+    it 'returns false for an ordinary activity' do
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be false
+    end
+
+    it 'returns false when the same id is only referenced several times' do
+      activity['object'] = note.merge('inReplyTo' => { 'id' => 'https://example.com/users/alice' }, 'audience' => 'https://example.com/users/alice')
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be false
+    end
+
+    it 'returns true when a node is split over an array' do
+      activity['object'] = [note.slice('id', 'type'), note.except('type')]
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be true
+    end
+
+    it 'returns true when a node is described again in another place' do
+      activity['actor'] = { 'id' => 'https://example.com/users/alice', 'type' => 'Person' }
+      activity['object'] = note.merge('attributedTo' => { 'id' => 'https://example.com/users/alice', 'name' => 'Alice' })
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be true
+    end
+
+    it 'returns true when a node is described again with the @id keyword' do
+      activity['object'] = [note, { '@id' => note['id'], 'content' => 'Lorem ipsum' }]
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be true
+    end
+
+    it 'returns false for a value object with a language under one of our terms' do
+      activity['object'] = note.merge('content' => { '@value' => 'Lorem ipsum', '@language' => 'en' })
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be false
+    end
+
+    it 'returns true for a value object with other keywords under one of our terms' do
+      activity['object'] = note.merge('content' => { '@value' => 'Lorem ipsum', '@type' => 'http://www.w3.org/2001/XMLSchema#string' })
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be true
+    end
+
+    it 'returns false for a typed value object under a full IRI' do
+      activity['object'] = note.merge('https://example.com/ns#date' => { '@value' => '2026-12-02', '@type' => 'http://www.w3.org/2001/XMLSchema#date' })
+      expect(helper.ambiguous_jsonld_structure?(activity)).to be false
+    end
+  end
 end
