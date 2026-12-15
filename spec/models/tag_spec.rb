@@ -17,6 +17,32 @@ RSpec.describe Tag, type: :model do
     it 'valid with ａｅｓｔｈｅｔｉｃ' do
       expect(Tag.new(name: 'ａｅｓｔｈｅｔｉｃ')).to be_valid
     end
+
+    it 'valid up to the length limit' do
+      expect(Tag.new(name: 'a' * Tag::HASHTAG_LENGTH_LIMIT)).to be_valid
+    end
+
+    it 'invalid when longer than the length limit' do
+      expect(Tag.new(name: 'a' * (Tag::HASHTAG_LENGTH_LIMIT + 1))).to_not be_valid
+    end
+  end
+
+  describe '.indexable' do
+    it 'excludes tags longer than the length limit' do
+      short_tag = Fabricate(:tag, name: 'a' * Tag::HASHTAG_LENGTH_LIMIT)
+      long_tag  = Fabricate(:tag, name: 'b')
+      # Tags stored before the limit was introduced can be longer
+      long_tag.update_column(:name, 'b' * (Tag::HASHTAG_LENGTH_LIMIT + 1))
+
+      expect(Tag.indexable).to include(short_tag)
+      expect(Tag.indexable).to_not include(long_tag)
+    end
+
+    it 'counts characters rather than bytes' do
+      tag = Fabricate(:tag, name: 'あ' * Tag::HASHTAG_LENGTH_LIMIT)
+
+      expect(Tag.indexable).to include(tag)
+    end
   end
 
   describe 'HASHTAG_RE' do
@@ -139,6 +165,14 @@ RSpec.describe Tag, type: :model do
       tags = described_class.find_or_create_by_names(['valid_tag', '#2024'])
 
       expect(tags.map(&:name)).to eq %w(valid_tag 2024)
+      expect(tags.first).to be_persisted
+      expect(tags.last).to_not be_persisted
+      expect(tags.last).to_not be_valid
+    end
+
+    it 'does not save a tag longer than the length limit' do
+      tags = described_class.find_or_create_by_names(['valid_tag', 'a' * (Tag::HASHTAG_LENGTH_LIMIT + 1)])
+
       expect(tags.first).to be_persisted
       expect(tags.last).to_not be_persisted
       expect(tags.last).to_not be_valid

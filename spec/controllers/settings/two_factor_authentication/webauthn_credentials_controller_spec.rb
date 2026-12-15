@@ -242,6 +242,21 @@ describe Settings::TwoFactorAuthentication::WebauthnCredentialsController do
             end
           end
 
+          context 'when the credential was created for another origin' do
+            # A prefix of our origin, which a substring match would accept (GHSA-97v8-p42x-qfhv)
+            let(:fake_client) { WebAuthn::FakeClient.new(domain.delete_suffix(domain[-1])) }
+
+            it 'does not add the credential' do
+              @controller.session[:webauthn_challenge] = challenge
+
+              expect do
+                post :create, params: { credential: new_webauthn_credential, nickname: nickname }
+              end.to raise_error(WebAuthn::OriginVerificationError)
+
+              expect(user.webauthn_credentials.count).to eq 1
+            end
+          end
+
           context 'when the nickname is already used' do
             it 'fails' do
               @controller.session[:webauthn_challenge] = challenge
