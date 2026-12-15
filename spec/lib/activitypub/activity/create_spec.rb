@@ -567,6 +567,38 @@ RSpec.describe ActivityPub::Activity::Create do
         end
       end
 
+      context 'with a hashtag longer than the length limit' do
+        let(:long_name) { 'a' * (Tag::HASHTAG_LENGTH_LIMIT + 1) }
+
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            tag: [
+              {
+                type: 'Hashtag',
+                href: 'http://example.com/blah',
+                name: "##{long_name}",
+              },
+              {
+                type: 'Hashtag',
+                href: 'http://example.com/blah',
+                name: '#test',
+              },
+            ],
+          }
+        end
+
+        it 'creates status without the long hashtag' do
+          status = sender.statuses.first
+
+          expect(status).to_not be_nil
+          expect(status.tags.map(&:name)).to eq %w(test)
+          expect(Tag.where(name: long_name)).to_not exist
+        end
+      end
+
       context 'with hashtags missing name' do
         let(:object_json) do
           {
