@@ -4,6 +4,10 @@ class ActivityPub::Activity::Add < ActivityPub::Activity
   def perform
     return unless @json['target'].present? && value_or_id(@json['target']) == @account.featured_collection_url
 
+    # Mastodon 4.0 and later also add featured hashtags to this collection,
+    # which this version does not support
+    return if @object.is_a?(Hash) && @object['type'] == 'Hashtag'
+
     status = status_from_object
 
     return unless !status.nil? && status.account_id == @account.id && !@account.pinned?(status)

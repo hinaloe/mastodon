@@ -30,6 +30,45 @@ RSpec.describe ActivityPub::ProcessAccountService, type: :service do
     end
   end
 
+  context 'with images whose url is a Link object' do
+    let(:payload) do
+      {
+        id: 'https://foo.test',
+        type: 'Actor',
+        inbox: 'https://foo.test/inbox',
+        icon: { type: 'Image', url: { type: 'Link', href: 'https://foo.test/icon.png' } },
+        image: { type: 'Image', url: [{ type: 'Link', href: 'https://foo.test/header.png' }] },
+      }.with_indifferent_access
+    end
+
+    before do
+      stub_request(:get, 'https://foo.test/icon.png').to_return(request_fixture('avatar.txt'))
+      stub_request(:get, 'https://foo.test/header.png').to_return(request_fixture('avatar.txt'))
+    end
+
+    context 'when the image has no type' do
+      let(:payload) do
+        {
+          id: 'https://foo.test',
+          type: 'Actor',
+          inbox: 'https://foo.test/inbox',
+          icon: { url: 'https://foo.test/icon.png' },
+        }.with_indifferent_access
+      end
+
+      it 'uses its url' do
+        account = subject.call('alice', 'example.com', payload)
+        expect(account.avatar_remote_url).to eq 'https://foo.test/icon.png'
+      end
+    end
+
+    it 'uses the href of the links' do
+      account = subject.call('alice', 'example.com', payload)
+      expect(account.avatar_remote_url).to eq 'https://foo.test/icon.png'
+      expect(account.header_remote_url).to eq 'https://foo.test/header.png'
+    end
+  end
+
   context 'when account is not suspended' do
     let!(:account) { Fabricate(:account, username: 'alice', domain: 'example.com') }
 

@@ -17,6 +17,29 @@ module JsonLdHelper
     value.is_a?(Array) ? value.first : value
   end
 
+  def url_to_media_type(value, preferred_type = nil)
+    value = [value] if value.is_a?(Hash)
+    return unless value.is_a?(Array) && !value.first.is_a?(String)
+
+    single_value = value.find { |link| preferred_type.nil? || ((link['mimeType'].presence || 'text/html') == preferred_type) }
+
+    single_value['mediaType'] unless single_value.nil?
+  end
+
+  # Some attributes we read can be either `xsd:string` or `rdf:langString`
+  # and lead to different compacted forms depending on which they are.
+  # This is the case of `summary`, `name` and `content` in ActivityStreams.
+  def first_lang_string(json, name)
+    if json[name]
+      value = first_of_value(json[name])
+      return value if value.is_a?(String)
+
+      value['@value'] if value.is_a?(Hash)
+    elsif json["#{name}Map"].is_a?(Hash)
+      json["#{name}Map"].values.first
+    end
+  end
+
   def uri_from_bearcap(str)
     if str&.start_with?('bear:')
       Addressable::URI.parse(str).query_values['u']
@@ -28,6 +51,8 @@ module JsonLdHelper
   # The url attribute can be a string, an array of strings, or an array of objects.
   # The objects could include a mimeType. Not-included mimeType means it's text/html.
   def url_to_href(value, preferred_type = nil)
+    value = [value] if value.is_a?(Hash)
+
     single_value = begin
       if value.is_a?(Array) && !value.first.is_a?(String)
         value.find { |link| preferred_type.nil? || ((link['mimeType'].presence || 'text/html') == preferred_type) }

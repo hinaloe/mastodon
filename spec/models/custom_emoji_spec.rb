@@ -47,6 +47,13 @@ RSpec.describe CustomEmoji, type: :model do
     end
   end
 
+  describe 'image' do
+    it 'accepts a WebP image' do
+      emoji = described_class.new(shortcode: 'webp', image: attachment_fixture('attachment.webp'))
+      expect(emoji).to be_valid
+    end
+  end
+
   describe '#object_type' do
     it 'returns :emoji' do
       custom_emoji = Fabricate(:custom_emoji)

@@ -23,6 +23,23 @@ RSpec.describe ActivityPub::Activity::Add do
       expect(sender.pinned?(status)).to be true
     end
 
+    context 'when adding a featured hashtag, as Mastodon 4.0 and later do' do
+      let(:json) do
+        {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          type: 'Add',
+          actor: ActivityPub::TagManager.instance.uri_for(sender),
+          object: { type: 'Hashtag', href: 'https://example.com/tags/test', name: '#test' },
+          target: sender.featured_collection_url,
+        }.with_indifferent_access
+      end
+
+      it 'ignores it without raising' do
+        expect { subject.perform }.to_not raise_error
+        expect(sender.pinned_statuses).to be_empty
+      end
+    end
+
     context 'when status was not known before' do
       let(:service_stub) { double }
 

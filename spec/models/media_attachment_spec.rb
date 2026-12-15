@@ -187,6 +187,23 @@ RSpec.describe MediaAttachment, type: :model do
     end
   end
 
+  describe 'webp' do
+    let(:media) { MediaAttachment.create(account: Fabricate(:account), file: attachment_fixture('attachment.webp')) }
+
+    it 'is processed as an image' do
+      expect(media.type).to eq 'image'
+      expect(media.file.meta['original']['width']).to eq 600
+      expect(media.file.meta['original']['height']).to eq 400
+    end
+  end
+
+  describe 'description of a remote attachment' do
+    it 'accepts descriptions longer than the local limit' do
+      media = MediaAttachment.new(account: Fabricate(:account, domain: 'example.com'), remote_url: 'https://example.com/a.png', description: 'a' * 5_000)
+      expect(media).to be_valid
+    end
+  end
+
   describe 'base64-encoded jpeg' do
     let(:base64_attachment) { "data:image/jpeg;base64,#{Base64.encode64(attachment_fixture('attachment.jpg').read)}" }
     let(:media) { MediaAttachment.create(account: Fabricate(:account), file: base64_attachment) }

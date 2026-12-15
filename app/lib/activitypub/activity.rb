@@ -22,14 +22,15 @@ class ActivityPub::Activity
 
   class << self
     def factory(json, account, **options)
-      @json = json
-      klass&.new(json, account, **options)
+      klass_for(json)&.new(json, account, **options)
     end
 
     private
 
-    def klass
-      case @json['type']
+    # Takes the JSON as an argument rather than keeping it in a class-level
+    # instance variable, which Sidekiq threads would share.
+    def klass_for(json)
+      case json['type']
       when 'Create'
         ActivityPub::Activity::Create
       when 'Announce'
@@ -152,7 +153,7 @@ class ActivityPub::Activity
   end
 
   def fetch_remote_original_status
-    if object_uri.start_with?('http')
+    if object_uri&.start_with?('http')
       return if ActivityPub::TagManager.instance.local_uri?(object_uri)
 
       ActivityPub::FetchRemoteStatusService.new.call(object_uri, on_behalf_of: @account.followers.local.first, request_id: @options[:request_id])

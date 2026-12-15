@@ -13,6 +13,8 @@ RSpec.describe FetchLinkCardService, type: :service do
     stub_request(:get, 'http://example.com/test?data=file.gpx%5E1').to_return(status: 200)
     stub_request(:get, 'http://example.com/test-').to_return(request_fixture('idn.txt'))
     stub_request(:get, 'http://example.com/windows-1251').to_return(request_fixture('windows-1251.txt'))
+    stub_request(:get, 'https://example.org/@bob/1').to_return(status: 404)
+    stub_request(:get, 'https://example.net/article').to_return(status: 404)
 
     subject.call(status)
   end
@@ -106,6 +108,27 @@ RSpec.describe FetchLinkCardService, type: :service do
 
     it 'ignores URLs to hashtags' do
       expect(a_request(:get, 'https://quitter.se/tag/wannacry')).to_not have_been_made
+    end
+  end
+
+  context 'in a quote post from Mastodon 4.5 or later' do
+    let(:quote_paragraph) { '<p class="quote-inline">RE: <a href="https://example.org/@bob/1">example.org/@bob/1</a></p>' }
+
+    context 'with another link' do
+      let(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), text: "#{quote_paragraph}<p>Read <a href=\"https://example.net/article\">this</a></p>") }
+
+      it 'prefers the other link' do
+        expect(a_request(:get, 'https://example.net/article')).to have_been_made.at_least_once
+        expect(a_request(:get, 'https://example.org/@bob/1')).to_not have_been_made
+      end
+    end
+
+    context 'without another link' do
+      let(:status) { Fabricate(:status, account: Fabricate(:account, domain: 'example.com'), text: "#{quote_paragraph}<p>Indeed</p>") }
+
+      it 'falls back to the quoted post' do
+        expect(a_request(:get, 'https://example.org/@bob/1')).to have_been_made.at_least_once
+      end
     end
   end
 end
