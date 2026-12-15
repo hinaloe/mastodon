@@ -38,5 +38,17 @@ describe PermalinkRedirector do
       redirector = described_class.new('web/tags/hoge')
       expect(redirector.redirect_path).to eq '/tags/hoge'
     end
+
+    # See GHSA-38fc-4fgh-83hr: the path must never turn into a URL on another host
+    it 'returns nil for paths with an empty segment' do
+      expect(described_class.new('/web//evil.example/x.json').redirect_path).to be_nil
+      expect(described_class.new('/web///evil.example/x.json').redirect_path).to be_nil
+      expect(described_class.new('/web/tags//evil.example').redirect_path).to be_nil
+    end
+
+    it 'keeps tag links on this server when the name contains slashes' do
+      expect(described_class.new('/web/tags/%2F%2Fevil.example').redirect_path).to eq '/tags/%2F%2Fevil.example'
+      expect(described_class.new('/web/timelines/tag/https:%2F%2Fevil.example').redirect_path).to eq '/tags/https:%2F%2Fevil.example'
+    end
   end
 end
