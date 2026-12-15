@@ -39,7 +39,9 @@ describe PermalinkRedirector do
       expect(redirector.redirect_path).to eq '/tags/hoge'
     end
 
-    # See GHSA-38fc-4fgh-83hr: the path must never turn into a URL on another host
+    # See GHSA-38fc-4fgh-83hr: a path that matches no record must not turn
+    # into a URL on another host. Links to remote accounts and statuses do
+    # redirect to their URL on the remote server, as upstream does.
     it 'returns nil for paths with an empty segment' do
       expect(described_class.new('/web//evil.example/x.json').redirect_path).to be_nil
       expect(described_class.new('/web///evil.example/x.json').redirect_path).to be_nil
