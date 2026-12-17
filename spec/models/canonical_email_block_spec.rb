@@ -43,5 +43,26 @@ RSpec.describe CanonicalEmailBlock, type: :model do
     it 'returns false for different email' do
       expect(described_class.block?('hoge@bar.com')).to be false
     end
+
+    # GHSA-w3cq-4mh9-vh4c
+    it 'returns true for equivalent spellings of the domain' do
+      expect(described_class.block?('foo@BAR.com.')).to be true
+      expect(described_class.block?('foo@ｂａｒ.com')).to be true
+      expect(described_class.block?('foo@%62ar.com')).to be true
+      expect(described_class.block?('foo@%42ar.com')).to be true
+    end
+
+    it 'returns true for internationalized domains in either form' do
+      Fabricate(:canonical_email_block, email: 'foo@bär.example')
+
+      expect(described_class.block?('foo@BÄR.example')).to be true
+      expect(described_class.block?('foo@xn--br-via.example')).to be true
+    end
+
+    it 'does not raise for addresses whose domain is not a valid host' do
+      expect(described_class.block?('foo@bar com')).to be false
+      expect(described_class.block?('foo@bar@baz')).to be false
+      expect(described_class.block?('foo')).to be false
+    end
   end
 end
