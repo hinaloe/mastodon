@@ -25,6 +25,13 @@ RSpec.describe Tag, type: :model do
     it 'invalid when longer than the length limit' do
       expect(Tag.new(name: 'a' * (Tag::HASHTAG_LENGTH_LIMIT + 1))).to_not be_valid
     end
+
+    it 'allows updating a tag stored before the length limit was introduced' do
+      tag = Fabricate(:tag, name: 'b')
+      tag.update_column(:name, 'b' * (Tag::HASHTAG_LENGTH_LIMIT + 1))
+
+      expect(tag.reload.update(trendable: false, reviewed_at: Time.now.utc)).to be true
+    end
   end
 
   describe '.indexable' do
