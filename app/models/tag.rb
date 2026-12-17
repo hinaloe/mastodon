@@ -28,7 +28,8 @@ class Tag < ApplicationRecord
   HASHTAG_RE         = /(?:^|[^\/\)\w])#(#{HASHTAG_NAME_RE})/i
   HASHTAG_LENGTH_LIMIT = 512
 
-  validates :name, presence: true, format: { with: /\A(#{HASHTAG_NAME_RE})\z/i }, length: { maximum: HASHTAG_LENGTH_LIMIT }
+  validates :name, length: { maximum: HASHTAG_LENGTH_LIMIT }, on: :create
+  validates :name, presence: true, format: { with: /\A(#{HASHTAG_NAME_RE})\z/i }
   validate :validate_name_change, if: -> { !new_record? && name_changed? }
 
   scope :reviewed, -> { where.not(reviewed_at: nil) }

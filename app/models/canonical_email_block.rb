@@ -22,10 +22,10 @@ class CanonicalEmailBlock < ApplicationRecord
   end
 
   def self.block?(email)
-    where(canonical_email_hash: email_to_canonical_email_hash(email)).exists?
+    find_blocks(email).exists?
   end
 
   def self.find_blocks(email)
-    where(canonical_email_hash: email_to_canonical_email_hash(email))
+    where(canonical_email_hash: email_to_canonical_email_hashes(email))
   end
 end
