@@ -15,7 +15,7 @@ class EmailMxValidator < ActiveModel::Validator
 
       if resolved_ips.empty?
         user.errors.add(:email, :unreachable)
-      elsif on_blacklist?(resolved_domains, user.sign_up_ip)
+      elsif on_blacklist?([domain, *resolved_domains], user.sign_up_ip)
         user.errors.add(:email, :blocked)
       end
     end
@@ -29,7 +29,7 @@ class EmailMxValidator < ActiveModel::Validator
     return nil if domain.nil?
 
     TagManager.instance.normalize_domain(domain)
-  rescue Addressable::URI::InvalidURIError
+  rescue Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
     nil
   end
 

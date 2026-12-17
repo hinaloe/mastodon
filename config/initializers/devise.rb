@@ -179,7 +179,10 @@ Devise.setup do |config|
   # given strategies, for example, `config.http_authenticatable = [:database]` will
   # enable it only for database authentication. The supported strategies are:
   # :database      = Support basic authentication with authentication key + password
-  config.http_authenticatable = [:pam, :database]
+  # Disabled: with PAM_ENABLED, an Authorization: Basic header made the PAM
+  # strategy sign users in from request params without checking two-factor
+  # authentication (upstream #34501)
+  config.http_authenticatable = false
 
   # If 401 status code should be returned for AJAX requests. True by default.
   # config.http_authenticatable_on_xhr = true
