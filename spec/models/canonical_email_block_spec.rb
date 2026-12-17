@@ -59,6 +59,15 @@ RSpec.describe CanonicalEmailBlock, type: :model do
       expect(described_class.block?('foo@xn--br-via.example')).to be true
     end
 
+    it 'still matches blocks created before domains were normalized' do
+      legacy_hash = Digest::SHA2.new(256).hexdigest('foo@bär.example')
+      Fabricate(:canonical_email_block).update_column(:canonical_email_hash, legacy_hash)
+
+      expect(described_class.block?('foo@bär.example')).to be true
+      expect(described_class.block?('f.oo+x@BÄR.example')).to be true
+      expect(described_class.find_blocks('foo@bär.example').pluck(:canonical_email_hash)).to include legacy_hash
+    end
+
     it 'does not raise for addresses whose domain is not a valid host' do
       expect(described_class.block?('foo@bar com')).to be false
       expect(described_class.block?('foo@bar@baz')).to be false
